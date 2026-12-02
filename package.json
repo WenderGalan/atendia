@@ -10,10 +10,21 @@
     "build": "npm run build --workspaces",
     "test": "npm run test -w @atendia/api",
     "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint apps scripts eslint.config.mjs && prettier --check \"apps/**/*.{css,html,json}\" package.json",
+    "lint:fix": "eslint apps scripts eslint.config.mjs --fix && prettier --write \"apps/**/*.{css,html,json}\" package.json",
     "user:create": "npm run user:create -w @atendia/api",
     "user:list": "npm run user:list -w @atendia/api",
+    "user:delete": "npm run user:delete -w @atendia/api",
     "user:reset-password": "npm run user:reset-password -w @atendia/api",
     "user:disable": "npm run user:disable -w @atendia/api"
   },
-  "packageManager": "pnpm@10.28.1+sha512.7d7dbbca9e99447b7c3bf7a73286afaaf6be99251eb9498baefa7d406892f67b879adb3a1d7e687fc4ccc1a388c7175fbaae567a26ab44d1067b54fcb0d6a316"
+  "packageManager": "pnpm@10.28.1+sha512.7d7dbbca9e99447b7c3bf7a73286afaaf6be99251eb9498baefa7d406892f67b879adb3a1d7e687fc4ccc1a388c7175fbaae567a26ab44d1067b54fcb0d6a316",
+  "devDependencies": {
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "eslint-plugin-vue": "^10.13.0",
+    "prettier": "^3.10.1",
+    "typescript-eslint": "^8.74.0"
+  }
 }

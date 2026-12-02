@@ -4,5 +4,5 @@ export const quickReplies = [
   'Recebi sua mensagem. Vou verificar e retorno em instantes.',
   'Você pode me enviar mais detalhes para eu ajudar melhor?',
   'Vou encaminhar sua dúvida para um atendente.',
-  'Obrigado pelo contato! Se precisar de mais alguma coisa, é só chamar.'
+  'Obrigado pelo contato! Se precisar de mais alguma coisa, é só chamar.',
 ] as const;

@@ -25,7 +25,7 @@ nano .env.prod
 No arquivo, ajuste:
 
 - `APP_PORT`: porta pública da aplicação; o padrão é `80`.
-- `WEB_ORIGIN`: endereço **exato** que será aberto no navegador, sem `/` no final. Exemplo: `http://SEU_IP_PUBLICO`. Se mudar a porta, inclua-a: `http://SEU_IP_PUBLICO:8787`.
+- `WEB_ORIGIN`: uma ou mais origens **exatas** que serão abertas no navegador, separadas por vírgula e sem `/` no final. Inclua a porta quando necessária. Exemplo: `http://192.168.31.2:8082,https://atendia.wendergalan.com.br`.
 - `COOKIE_SECRET`, `WAHA_API_KEY` e `WAHA_WEBHOOK_SECRET`: três valores aleatórios **diferentes**. Execute `openssl rand -hex 32` três vezes e cole um resultado em cada campo.
 - `BUSINESS_TIME_ZONE`: fuso horário da operação, se for diferente do exemplo.
 - `OPENROUTER_API_KEY` e `OPENROUTER_TEXT_MODEL`: preencha se quiser usar respostas com IA. Para transcrição de áudio, preencha também `OPENROUTER_TRANSCRIPTION_MODEL`. A automação começa desligada e pode ser ativada depois no painel.
@@ -61,9 +61,9 @@ Informe **nome**, **login** e **senha** quando solicitado. A senha não aparece 
 
 ## 6. Entre no painel
 
-Abra o endereço definido em `WEB_ORIGIN` e entre com o login e a senha criados. Em **Configurações → Conectar WhatsApp**, leia o QR Code com o WhatsApp do celular. Depois, cadastre o conteúdo em **Conhecimento** e teste o atendimento.
+Abra um dos endereços definidos em `WEB_ORIGIN` e entre com o login e a senha criados. Em **Configurações → Conectar WhatsApp**, leia o QR Code com o WhatsApp do celular. Depois, cadastre o conteúdo em **Conhecimento** e teste o atendimento.
 
-**Antes de usar com clientes, configure HTTPS com um domínio e um proxy reverso**, encaminhando também `/ws` com suporte a WebSocket. Altere `WEB_ORIGIN` para `https://seu-dominio`, reinicie a aplicação e libere apenas a porta HTTPS no firewall. Acesso por HTTP transmite login, senha e conversas sem criptografia; a instalação do painel como PWA no celular também requer HTTPS.
+**Antes de usar com clientes, configure HTTPS com um domínio e um proxy reverso**, encaminhando também `/ws` com suporte a WebSocket. Inclua `https://seu-dominio` em `WEB_ORIGIN`, reinicie a aplicação e libere apenas a porta HTTPS no firewall. Acesso por HTTP transmite login, senha e conversas sem criptografia; a instalação do painel como PWA no celular também requer HTTPS.
 
 ## Operação básica
 
