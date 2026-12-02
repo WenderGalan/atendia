@@ -1,0 +1,23 @@
+services:
+  mongo:
+    image: mongo:8
+    ports: ["127.0.0.1:${MONGO_HOST_PORT:-27017}:27017"]
+    volumes: ["mongo_data:/data/db"]
+  waha:
+    image: devlikeapro/waha:latest
+    platform: linux/amd64
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      GODEBUG: netdns=go
+      WAHA_WORKER_RESTART_SESSIONS: True
+      WHATSAPP_RESTART_ALL_SESSIONS: True
+      WAHA_AUTO_START_DELAY_SECONDS: 1
+      WAHA_CLIENT_BROWSER_NAME: Chrome
+      WAHA_CLIENT_DEVICE_NAME: AtendIA
+    ports: ["127.0.0.1:${WAHA_HOST_PORT:-3000}:3000"]
+    volumes: ["waha_data:/app/.sessions"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+volumes:
+  mongo_data:
+  waha_data:

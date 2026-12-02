@@ -1,0 +1,56 @@
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  waha:
+    image: devlikeapro/waha:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:?Defina WAHA_API_KEY no .env.prod}
+      GODEBUG: netdns=go
+      WAHA_WORKER_RESTART_SESSIONS: "True"
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WAHA_AUTO_START_DELAY_SECONDS: "1"
+      WAHA_CLIENT_BROWSER_NAME: Chrome
+      WAHA_CLIENT_DEVICE_NAME: AtendIA
+    volumes:
+      - waha_data:/app/.sessions
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env.prod
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "8787"
+      MONGO_URL: mongodb://mongo:27017/atendia
+      WAHA_URL: http://waha:3000
+      WAHA_WEBHOOK_URL: http://api:8787/api/webhooks/waha
+    ports:
+      - "${APP_PORT:-80}:8787"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      waha:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>r.json()).then(h=>process.exit(h.api==='ok'&&h.mongo==='ok'&&h.waha==='ok'?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 12
+
+volumes:
+  mongo_data:
+  waha_data:
