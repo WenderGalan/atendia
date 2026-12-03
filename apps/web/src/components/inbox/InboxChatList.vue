@@ -37,7 +37,7 @@ const {
     :class="{ closed: !!selected }"
   >
     <div class="p-5 border-b">
-      <h1 class="text-2xl font-extrabold mb-4">Conversas</h1>
+      <h1 class="text-2xl font-extrabold mb-4 lg:hidden">Conversas</h1>
       <div class="relative">
         <Search :size="17" class="absolute left-3 top-3 text-slate-400" />
         <input

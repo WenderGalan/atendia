@@ -15,6 +15,28 @@ Uma central de atendimento via WhatsApp para organizar conversas, responder clie
 
 A automação começa **desligada** em cada conta. O painel pode ser usado para atendimento manual antes de configurar a IA.
 
+## Capturas de tela
+
+| Login | Início |
+| --- | --- |
+| ![Tela de login](images/01-login.jpg) | ![Painel inicial com indicadores](images/02-inicio.jpg) |
+
+| Conversas | Conhecimento |
+| --- | --- |
+| ![Conversas e atendimento](images/03-conversas.jpg) | ![Base de conhecimento](images/04-conhecimento.jpg) |
+
+| Categorias | Configurações |
+| --- | --- |
+| ![Categorias da base](images/05-categorias.jpg) | ![Configurações da conta](images/06-configuracoes.jpg) |
+
+| Aparência e personalização | Central de notificações |
+| --- | --- |
+| ![Seleção de tema claro ou escuro](images/07-personalizacao.jpg) | ![Central de notificações](images/08-notificacoes.jpg) |
+
+| Tema escuro | Conversas no tema escuro |
+| --- | --- |
+| ![Configurações no tema escuro](images/09-tema-escuro.jpg) | ![Conversas no tema escuro](images/10-conversas-tema-escuro.jpg) |
+
 ## Como funciona
 
 ```text
@@ -38,6 +60,16 @@ cp .env.example .env
 ```
 
 Edite `.env` e substitua os três segredos de exemplo. Gere valores aleatórios independentes para `COOKIE_SECRET`, `WAHA_API_KEY` e `WAHA_WEBHOOK_SECRET` (por exemplo, com `openssl rand -hex 32` para cada um); o primeiro precisa ter ao menos 32 caracteres e o último, 24. O Compose e a API usam a mesma `WAHA_API_KEY`. A data atual informada à IA usa o fuso `BUSINESS_TIME_ZONE` (padrão: `America/Campo_Grande`). Ajuste esse valor para o fuso da loja. Para usar IA, defina `OPENROUTER_API_KEY` e `OPENROUTER_TEXT_MODEL`; para ler imagens recebidas, defina `OPENROUTER_IMAGE_MODEL` (por exemplo, `google/gemini-2.5-flash-lite`); a transcrição também exige `OPENROUTER_TRANSCRIPTION_MODEL` compatível. Esses valores não são alterados pelo painel e exigem reinício da API após edição. Imagens JPG, PNG, WebP e GIF recebidas no WhatsApp são descritas pelo modelo visual antes da resposta; a simulação local também permite anexar imagens de até 5 MB. A IA só confirma preços e promoções se houver informação correspondente na base de conhecimento. **Nunca publique `.env`, chaves ou sessões do WhatsApp.** O `.env` já está no `.gitignore`.
+
+As notificações push do PWA são opcionais. Para ativá-las, gere um par de chaves VAPID uma única vez com `npx web-push generate-vapid-keys --json` e preencha no `.env`:
+
+```env
+VAPID_PUBLIC_KEY=chave-publica-gerada
+VAPID_PRIVATE_KEY=chave-privada-gerada
+VAPID_SUBJECT=mailto:seuemail@seudominio.com
+```
+
+`VAPID_SUBJECT` deve ser um `mailto:` com e-mail real ou uma URL `https:`. Use sempre o mesmo par: trocar as chaves invalida as inscrições existentes e exige reativar as notificações em cada dispositivo. No celular, push exige HTTPS (ou localhost) e, no iPhone, iOS 16.4 ou superior com o app aberto pelo ícone na Tela de Início. Essas variáveis não são obrigatórias para o restante do sistema funcionar.
 
 ```sh
 docker compose up -d
@@ -76,7 +108,7 @@ cd atendia
 cp .env.prod.example .env.prod
 ```
 
-Edite `.env.prod`: substitua `SEU_IP_PUBLICO` pelo IP público fixo da instância, sem barra no fim; gere três segredos independentes com `openssl rand -hex 32`; e configure OpenRouter se quiser usar IA. `WEB_ORIGIN` aceita origens exatas separadas por vírgula, incluindo a porta quando necessária (por exemplo, `http://192.168.31.2:8082,https://atendia.wendergalan.com.br`). Abra somente a porta necessária no firewall da instância e nas regras de ingresso da Oracle Cloud. A porta padrão é 80. Não publique 27017 nem 3000.
+Edite `.env.prod`: substitua `SEU_IP_PUBLICO` pelo IP público fixo da instância, sem barra no fim; gere três segredos independentes com `openssl rand -hex 32`; e configure OpenRouter se quiser usar IA. Para notificações push, defina também `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` no `.env.prod` (veja a seção de uso local). `WEB_ORIGIN` aceita origens exatas separadas por vírgula, incluindo a porta quando necessária (por exemplo, `http://192.168.31.2:8082,https://atendia.wendergalan.com.br`). Abra somente a porta necessária no firewall da instância e nas regras de ingresso da Oracle Cloud. A porta padrão é 80. Não publique 27017 nem 3000.
 
 Execute o primeiro deploy e as atualizações seguintes com:
 

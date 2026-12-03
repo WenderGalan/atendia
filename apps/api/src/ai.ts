@@ -98,7 +98,12 @@ async function chat(
   settings: InstanceType<typeof Settings>,
   messages: { role: string; content: string }[],
   json: false | true | 'decision' = false,
-  options: { reasoningEffort?: string; providerSort?: 'throughput' } = {},
+  options: {
+    reasoningEffort?: string;
+    providerSort?: 'throughput';
+    maxCompletionTokens?: number;
+    timeoutMs?: number;
+  } = {},
 ) {
   if (!config.OPENROUTER_API_KEY || !config.OPENROUTER_TEXT_MODEL)
     throw new Error('Configure OpenRouter no .env');
@@ -110,6 +115,7 @@ async function chat(
     temperature: settings.temperature,
     ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     ...(options.providerSort ? { provider: { sort: options.providerSort } } : {}),
+    ...(options.maxCompletionTokens ? { max_completion_tokens: options.maxCompletionTokens } : {}),
     ...(decision
       ? {
           response_format: decisionResponseFormat,
@@ -130,7 +136,7 @@ async function chat(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(request),
-      signal: AbortSignal.timeout(decision ? 20000 : 60000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? (decision ? 20000 : 60000)),
     });
   } catch (error) {
     if (decision && (error as Error).name === 'TimeoutError')
@@ -446,6 +452,7 @@ export async function suggestKnowledgeTopics(
   userId: string,
   conversations: EvidenceConversation[],
   existingTitles: string[],
+  options: { deadline?: number } = {},
 ) {
   const settings = await Settings.findOne({ userId });
   if (!settings) throw new Error('Settings unavailable');
@@ -470,12 +477,15 @@ export async function suggestKnowledgeTopics(
         { role: 'user', content: JSON.stringify(data) },
       ],
       true,
+      {
+        reasoningEffort: 'low',
+        providerSort: 'throughput',
+        maxCompletionTokens: 1600,
+        timeoutMs: 25000,
+      },
     );
     return parseSuggestions(raw, batch, []);
   };
-  const settled: PromiseSettledResult<TopicSuggestion[]>[] = [];
-  for (let i = 0; i < batches.length; i += 4)
-    settled.push(...(await Promise.allSettled(batches.slice(i, i + 4).map(analyzeBatch))));
   const known = new Set(
     existingTitles.map((t) =>
       t
@@ -487,25 +497,35 @@ export async function suggestKnowledgeTopics(
     ),
   );
   const suggestions: TopicSuggestion[] = [];
-  let failedBatches = 0;
-  for (const result of settled) {
-    if (result.status === 'rejected') {
-      failedBatches++;
-      continue;
+  let failedBatches = 0,
+    deadlineHit = false;
+  const parallelism = 4;
+  for (let i = 0; i < batches.length; i += parallelism) {
+    if (options.deadline && options.deadline - Date.now() < 26000) {
+      failedBatches += batches.length - i;
+      deadlineHit = true;
+      break;
     }
-    for (const suggestion of result.value) {
-      const key = suggestion.title
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
-      if (known.has(key)) continue;
-      known.add(key);
-      suggestions.push(suggestion);
+    const settled = await Promise.allSettled(batches.slice(i, i + parallelism).map(analyzeBatch));
+    for (const result of settled) {
+      if (result.status === 'rejected') {
+        failedBatches++;
+        continue;
+      }
+      for (const suggestion of result.value) {
+        const key = suggestion.title
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+        if (known.has(key)) continue;
+        known.add(key);
+        suggestions.push(suggestion);
+      }
     }
   }
-  if (failedBatches === batches.length)
+  if (!deadlineHit && failedBatches === batches.length)
     throw new Error('Não foi possível analisar as conversas com IA');
   return { suggestions, failedBatches };
 }

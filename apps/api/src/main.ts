@@ -64,7 +64,12 @@ import {
   syncAdditionalInstructionsTopic,
 } from './additionalInstructionsTopic.js';
 import { dashboardAnalytics } from './analytics.js';
-import { pushConfigured, pushPublicKey, sendNotificationToUser } from './notifications.js';
+import {
+  createNotification,
+  pushConfigured,
+  pushPublicKey,
+  sendNotificationToUser,
+} from './notifications.js';
 const app = Fastify({
   logger: {
     redact: [
@@ -508,18 +513,19 @@ app.post(
     ...schema('Enviar notificação de teste', 'Notifications'),
     config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
   },
-  async (req) =>
-    sendNotificationToUser(
-      id(req),
-      {
-        title: 'Teste AtendIA',
-        body: 'As notificações push estão funcionando neste dispositivo.',
-        url: '/#inbox',
-        tag: 'atendia-test',
-      },
-      (error, status) =>
-        req.log.warn({ err: error, status, userId: id(req) }, 'Push notification delivery failed'),
-    ),
+  async (req) => {
+    const payload = {
+      title: 'Teste AtendIA',
+      body: 'As notificações push estão funcionando neste dispositivo.',
+      url: '/#inbox',
+      tag: 'atendia-test',
+    };
+    const notification = await createNotification(id(req), payload, 'test');
+    emit(id(req), 'notification.created', notification);
+    return sendNotificationToUser(id(req), payload, (error, status) =>
+      req.log.warn({ err: error, status, userId: id(req) }, 'Push notification delivery failed'),
+    );
+  },
 );
 app.get('/api/whatsapp/session', schema('Sessão WhatsApp', 'WhatsApp'), async (req) => {
   const s = await userSession(id(req));
@@ -730,12 +736,18 @@ app.post(
 app.post(
   '/api/conversations/:id/takeover',
   schema('Assumir atendimento', 'Conversations'),
-  async (req) => takeover(id(req), params(req)),
+  async (req) => {
+    const { notify } = z.object({ notify: z.boolean().default(true) }).parse(req.body ?? {});
+    return takeover(id(req), params(req), 'account', notify);
+  },
 );
 app.post(
   '/api/conversations/:id/close',
   schema('Encerrar atendimento', 'Conversations'),
-  async (req) => close(id(req), params(req)),
+  async (req) => {
+    const { notify } = z.object({ notify: z.boolean().default(true) }).parse(req.body ?? {});
+    return close(id(req), params(req), 'manual', notify);
+  },
 );
 app.post(
   '/api/conversations/:id/suggest-reply',
@@ -914,6 +926,7 @@ app.post(
     const { count } = z
       .object({ count: z.number().int().min(1).max(100).default(20) })
       .parse(req.body || {});
+    const deadline = Date.now() + 80000;
     if (!config.OPENROUTER_API_KEY || !config.OPENROUTER_TEXT_MODEL) {
       reply.code(400);
       return { error: 'Configure OpenRouter no .env' };
@@ -946,8 +959,12 @@ app.post(
       .slice(0, count);
     const evidence = [];
     let failedChats = 0;
-    for (let i = 0; i < recent.length; i += 4) {
-      const group = recent.slice(i, i + 4);
+    for (let i = 0; i < recent.length; i += 8) {
+      if (Date.now() > deadline - 45000) {
+        failedChats += recent.length - i;
+        break;
+      }
+      const group = recent.slice(i, i + 8);
       const results = await Promise.allSettled(
         group.map(async (c: any, j: number) => {
           const chatId = String(c.id || c.chatId);
@@ -977,6 +994,7 @@ app.post(
       id(req),
       evidence,
       existing.map((t) => t.title),
+      { deadline },
     );
     return { ...result, scannedChats: recent.length, failedChats };
   },

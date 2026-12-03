@@ -70,4 +70,19 @@ describe('análise de mais de 20 conversas', () => {
     expect(result.failedBatches).toBe(0);
     expect(maxActive).toBe(4);
   });
+
+  it('retorna parcial sem chamar a IA quando o prazo já terminou', async () => {
+    const conversation = prepareEvidence('1@c.us', 'Cliente 1', 'C1', [
+      { id: 'answer', body: 'Retire na loja.', fromMe: true, timestamp: 2, type: 'chat' },
+      { id: 'question', body: 'Posso retirar?', fromMe: false, timestamp: 1, type: 'chat' },
+    ])!;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await suggestKnowledgeTopics('user-1', [conversation], [], {
+      deadline: Date.now(),
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.suggestions).toEqual([]);
+    expect(result.failedBatches).toBe(1);
+  });
 });

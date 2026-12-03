@@ -17,6 +17,7 @@ import {
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import { quickReplies } from '@/constants/quickReplies';
+import ConversationStateDialog from '@/components/inbox/ConversationStateDialog.vue';
 const {
   composerInput,
   error,
@@ -41,7 +42,7 @@ const {
   changeSimulationState,
   retrySimulation,
   clearSimulation,
-  changeState,
+  requestStateChange,
   suggestReply,
   fromMessage,
   sortedMessages,
@@ -147,7 +148,7 @@ const {
           :disabled="busy"
           aria-label="Assumir atendimento"
           title="Assumir atendimento"
-          @click="changeState('takeover')"
+          @click="requestStateChange('takeover')"
         >
           <Hand :size="17" />
           <span class="action-label">Assumir</span>
@@ -159,7 +160,7 @@ const {
           :disabled="busy"
           aria-label="Encerrar atendimento"
           title="Encerrar atendimento"
-          @click="changeState('close')"
+          @click="requestStateChange('close')"
         >
           <CheckCircle2 :size="17" />
           <span class="action-label">Encerrar</span>
@@ -376,5 +377,6 @@ const {
         <p class="text-slate-500 mt-2">As mensagens serão consultadas no WhatsApp.</p>
       </div>
     </div>
+    <ConversationStateDialog />
   </div>
 </template>

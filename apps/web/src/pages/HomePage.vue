@@ -108,7 +108,7 @@ onMounted(() => void refresh());
   <section class="dashboard-home" aria-labelledby="dashboard-title">
     <div class="dashboard-wrap">
       <header class="dashboard-heading">
-        <div>
+        <div class="lg:hidden">
           <h1 id="dashboard-title">Início</h1>
           <p>Acompanhe os atendimentos e chegue rápido ao que precisa.</p>
         </div>

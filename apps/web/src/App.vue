@@ -17,6 +17,7 @@ import {
 import { provide } from 'vue';
 import { useAppController } from '@/composables/useAppController';
 import { appContextKey } from '@/composables/appContext';
+import { pageMeta } from '@/config/pages';
 import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
 import KnowledgePage from '@/pages/KnowledgePage.vue';
@@ -209,6 +210,10 @@ const {
     </aside>
     <main class="flex-1 min-w-0 flex flex-col">
       <div class="desktop-toolbar">
+        <div class="desktop-toolbar-copy">
+          <h1>{{ pageMeta[page].title }}</h1>
+          <p>{{ pageMeta[page].subtitle }}</p>
+        </div>
         <NotificationBell />
       </div>
       <header class="mobile-header">

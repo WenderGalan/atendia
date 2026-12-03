@@ -133,6 +133,39 @@ export function useAppController() {
   const viewportHeight = ref(0),
     viewportOffsetTop = ref(0);
 
+  type ThemeMode = 'system' | 'light' | 'dark';
+
+  const themeMode = ref<ThemeMode>('system'),
+    resolvedTheme = ref<'light' | 'dark'>('light');
+
+  const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function applyTheme() {
+    const dark = themeMode.value === 'dark' || (themeMode.value === 'system' && themeMedia.matches);
+    resolvedTheme.value = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = resolvedTheme.value;
+    document.documentElement.dataset.themeMode = themeMode.value;
+  }
+
+  function setThemeMode(mode: ThemeMode) {
+    themeMode.value = mode;
+    try {
+      localStorage.setItem('atendia-theme', mode);
+    } catch {}
+    applyTheme();
+  }
+
+  function onSystemThemeChange() {
+    if (themeMode.value === 'system') applyTheme();
+  }
+
+  try {
+    const storedTheme = localStorage.getItem('atendia-theme');
+    if (storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system')
+      themeMode.value = storedTheme;
+  } catch {}
+  applyTheme();
+
   function syncViewportHeight() {
     viewportHeight.value = Math.round(window.visualViewport?.height ?? window.innerHeight);
     viewportOffsetTop.value = Math.round(window.visualViewport?.offsetTop ?? 0);
@@ -246,6 +279,10 @@ export function useAppController() {
   }
 
   let pendingChatId = '';
+
+  type StateAction = 'takeover' | 'close';
+
+  const stateDialog = ref<{ action: StateAction; chatId: string; name: string } | null>(null);
 
   const conversationModalOpen = ref(false),
     conversationSuggestions = ref<TopicSuggestion[]>([]),
@@ -1038,12 +1075,32 @@ export function useAppController() {
     });
   }
 
-  async function changeState(action: 'takeover' | 'close') {
+  function requestStateChange(action: StateAction) {
+    if (!selected.value) return;
+    stateDialog.value = {
+      action,
+      chatId: selected.value.chatId,
+      name: selected.value.name || selected.value.pushname || selected.value.chatId.split('@')[0],
+    };
+  }
+
+  function closeStateDialog() {
+    if (!busy.value) stateDialog.value = null;
+  }
+
+  async function confirmStateChange(notify: boolean) {
+    const dialog = stateDialog.value;
+    if (!dialog) return;
+    await changeState(dialog.action, notify);
+    stateDialog.value = null;
+  }
+
+  async function changeState(action: StateAction, notify = true) {
     if (!selected.value) return;
     await act(async () => {
       const result = await api(
         `/conversations/${encodeURIComponent(selected.value!.chatId)}/${action}`,
-        { method: 'POST' },
+        { method: 'POST', body: JSON.stringify({ notify }) },
       );
       selected.value = {
         ...selected.value!,
@@ -1058,6 +1115,13 @@ export function useAppController() {
         showToast(
           'warning',
           `Atendimento ${action === 'takeover' ? 'assumido' : 'encerrado'}, mas o aviso ao cliente não foi confirmado pelo WhatsApp.`,
+        );
+      else if (!notify)
+        showToast(
+          'success',
+          action === 'takeover'
+            ? 'Atendimento assumido sem avisar o cliente.'
+            : 'Atendimento encerrado sem avisar o cliente.',
         );
       else
         showToast(
@@ -1725,6 +1789,7 @@ export function useAppController() {
     pendingChatId = consumeChatFromUrl();
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+    themeMedia.addEventListener('change', onSystemThemeChange);
     syncViewportHeight();
     window.visualViewport?.addEventListener('resize', syncViewportHeight);
     window.visualViewport?.addEventListener('scroll', syncViewportHeight);
@@ -1751,6 +1816,7 @@ export function useAppController() {
   onUnmounted(() => {
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+    themeMedia.removeEventListener('change', onSystemThemeChange);
     window.visualViewport?.removeEventListener('resize', syncViewportHeight);
     window.visualViewport?.removeEventListener('scroll', syncViewportHeight);
     window.removeEventListener('resize', syncViewportHeight);
@@ -1842,6 +1908,9 @@ export function useAppController() {
     composerInput,
     viewportHeight,
     viewportOffsetTop,
+    themeMode,
+    resolvedTheme,
+    setThemeMode,
     me,
     page,
     login,
@@ -1954,6 +2023,10 @@ export function useAppController() {
     retrySimulation,
     clearSimulation,
     changeState,
+    stateDialog,
+    requestStateChange,
+    closeStateDialog,
+    confirmStateChange,
     suggestReply,
     fromMessage,
     refreshWhatsappStatus,

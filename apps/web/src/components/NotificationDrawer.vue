@@ -126,30 +126,27 @@ function timeLabel(value: string | Date | null | undefined) {
         </div>
         <div class="notification-drawer-footer">
           <template v-if="pushSubscribed">
-            <div class="notification-push-line">
-              <Bell :size="15" aria-hidden="true" />
-              Notificações ativas neste dispositivo.
-              <button
-                class="notification-test-link"
-                type="button"
-                :disabled="pushTesting"
-                :aria-busy="pushTesting"
-                @click="sendTestNotification"
-              >
-                <LoaderCircle v-if="pushTesting" :size="12" class="spin" />
-                <Send v-else :size="12" />
-                {{ pushTesting ? 'Enviando…' : 'Enviar teste' }}
-              </button>
-            </div>
             <button
-              class="text-action"
+              class="btn btn-danger"
               type="button"
               :disabled="pushBusy"
+              :aria-busy="pushBusy"
               @click="disableNotifications"
             >
-              <LoaderCircle v-if="pushBusy" :size="15" class="spin" />
-              <BellOff v-else :size="15" />
-              Desativar notificações
+              <LoaderCircle v-if="pushBusy" :size="16" class="spin" />
+              <BellOff v-else :size="16" />
+              {{ pushBusy ? 'Desativando…' : 'Desativar notificações' }}
+            </button>
+            <button
+              class="notification-test-link"
+              type="button"
+              :disabled="pushTesting"
+              :aria-busy="pushTesting"
+              @click="sendTestNotification"
+            >
+              <LoaderCircle v-if="pushTesting" :size="12" class="spin" />
+              <Send v-else :size="12" />
+              {{ pushTesting ? 'Enviando…' : 'Enviar teste' }}
             </button>
           </template>
           <template v-else>

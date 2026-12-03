@@ -21,10 +21,10 @@ export const pushConfigured = () => enabled;
 
 export const pushPublicKey = () => (enabled ? config.VAPID_PUBLIC_KEY : '');
 
-export async function createNotification(userId: string, payload: PushPayload) {
+export async function createNotification(userId: string, payload: PushPayload, kind = 'handoff') {
   return UserNotification.create({
     userId,
-    kind: 'handoff',
+    kind,
     title: payload.title,
     body: payload.body,
     chatId: payload.chatId || '',

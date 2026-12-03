@@ -41,7 +41,7 @@ const {
   <section class="flex-1 overflow-auto p-5 lg:p-8">
     <div class="max-w-6xl mx-auto">
       <div class="knowledge-heading mb-7">
-        <div>
+        <div class="lg:hidden">
           <h1 class="text-3xl font-extrabold">Conhecimento</h1>
           <p class="text-slate-500 mt-1">Informações verificadas usadas nas respostas da IA.</p>
         </div>

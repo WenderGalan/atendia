@@ -1,4 +1,4 @@
-const CACHE = 'atendia-shell-v8';
+const CACHE = 'atendia-shell-v9';
 const SHELL = [
   '/',
   '/favicon-64.png',
@@ -6,6 +6,7 @@ const SHELL = [
   '/pwa-192.png',
   '/pwa-512.png',
   '/manifest.webmanifest',
+  '/theme-init.js',
 ];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
