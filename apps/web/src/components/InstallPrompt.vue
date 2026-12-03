@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
-import { Download, X } from 'lucide-vue-next';
+import { Download, X, LoaderCircle } from 'lucide-vue-next';
 
 type InstallEvent = Event & {
   prompt: () => Promise<void>;
@@ -9,7 +9,8 @@ type InstallEvent = Event & {
 const dismissedKey = 'atendia-install-dismissed';
 const visible = ref(false),
   installEvent = ref<InstallEvent | null>(null),
-  isIos = ref(false);
+  isIos = ref(false),
+  installing = ref(false);
 let canSuggest = false;
 const standalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
@@ -33,14 +34,17 @@ function dismiss() {
 }
 async function install() {
   const event = installEvent.value;
-  if (!event) return;
-  installEvent.value = null;
+  if (!event || installing.value) return;
+  installing.value = true;
   try {
     await event.prompt();
     const choice = await event.userChoice;
     if (choice.outcome === 'accepted') visible.value = false;
   } catch {
     visible.value = true;
+  } finally {
+    installing.value = false;
+    installEvent.value = null;
   }
 }
 onMounted(() => {
@@ -74,8 +78,16 @@ onUnmounted(() => {
       </p>
       <p v-else>Abra o menu do navegador e escolha “Adicionar à tela inicial”.</p>
     </div>
-    <button v-if="installEvent" class="install-prompt-action" type="button" @click="install">
-      Adicionar
+    <button
+      v-if="installEvent"
+      class="install-prompt-action"
+      type="button"
+      :disabled="installing"
+      :aria-busy="installing"
+      @click="install"
+    >
+      <LoaderCircle v-if="installing" :size="15" class="spin" />
+      {{ installing ? 'Abrindo…' : 'Adicionar' }}
     </button>
     <button
       class="install-prompt-close"

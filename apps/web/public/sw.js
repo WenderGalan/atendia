@@ -1,4 +1,4 @@
-const CACHE = 'atendia-shell-v7';
+const CACHE = 'atendia-shell-v8';
 const SHELL = [
   '/',
   '/favicon-64.png',
@@ -20,6 +20,48 @@ self.addEventListener('activate', (event) => {
       ),
   );
   self.clients.claim();
+});
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: 'AtendIA', body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'AtendIA', {
+      body: data.body || 'Nova notificação disponível.',
+      icon: '/pwa-192.png',
+      badge: '/favicon-64.png',
+      tag: data.tag,
+      renotify: !!data.tag,
+      data: {
+        url: data.url || '/#inbox',
+        chatId: data.chatId || '',
+      },
+    }),
+  );
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = new URL(data.url || '/#inbox', self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        if (!client.url.startsWith(self.location.origin)) continue;
+        await client.focus();
+        client.postMessage({
+          type: 'open-chat',
+          chatId: data.chatId || '',
+          url: target,
+        });
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
 });
 self.addEventListener('fetch', (event) => {
   const request = event.request;

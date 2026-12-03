@@ -19,6 +19,7 @@ import {
   Conversation,
   KnowledgeTopic,
   KnowledgeCategory,
+  PushSubscription,
   userSettings,
   userSession,
   migrateLegacyCommands,
@@ -62,6 +63,7 @@ import {
   syncAdditionalInstructionsTopic,
 } from './additionalInstructionsTopic.js';
 import { dashboardAnalytics } from './analytics.js';
+import { pushConfigured, pushPublicKey, sendNotificationToUser } from './notifications.js';
 const app = Fastify({
   logger: {
     redact: [
@@ -408,6 +410,56 @@ app.post(
       text: await improveAutomaticReplyFooter(id(req), currentText, additionalInstructions),
     };
   },
+);
+app.get(
+  '/api/notifications',
+  schema('Status das notificações push', 'Notifications'),
+  async (req) => {
+    const subscriptions = await PushSubscription.countDocuments({ userId: id(req) });
+    return { enabled: pushConfigured(), publicKey: pushPublicKey(), subscriptions };
+  },
+);
+app.post(
+  '/api/notifications/subscribe',
+  schema('Registrar dispositivo para notificações', 'Notifications'),
+  async (req) => {
+    const { endpoint, expirationTime, keys } = z
+      .object({
+        endpoint: z.string().url(),
+        expirationTime: z.number().nullable().optional(),
+        keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+      })
+      .parse(req.body);
+    await PushSubscription.updateOne(
+      { userId: id(req), endpoint },
+      { $set: { expirationTime: expirationTime ?? null, keys } },
+      { upsert: true },
+    );
+    return { ok: true };
+  },
+);
+app.post(
+  '/api/notifications/unsubscribe',
+  schema('Remover dispositivo das notificações', 'Notifications'),
+  async (req) => {
+    const { endpoint } = z.object({ endpoint: z.string().min(1) }).parse(req.body);
+    await PushSubscription.deleteMany({ userId: id(req), endpoint });
+    return { ok: true };
+  },
+);
+app.post(
+  '/api/notifications/test',
+  {
+    ...schema('Enviar notificação de teste', 'Notifications'),
+    config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
+  },
+  async (req) =>
+    sendNotificationToUser(id(req), {
+      title: 'Teste AtendIA',
+      body: 'As notificações push estão funcionando neste dispositivo.',
+      url: '/#inbox',
+      tag: 'atendia-test',
+    }),
 );
 app.get('/api/whatsapp/session', schema('Sessão WhatsApp', 'WhatsApp'), async (req) => {
   const s = await userSession(id(req));

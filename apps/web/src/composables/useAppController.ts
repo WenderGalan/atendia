@@ -1,0 +1,1891 @@
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
+import { isPage, type Page } from '@/config/pages';
+import { useDictation } from '@/composables/useDictation';
+import {
+  attendantDayNames,
+  orderedAttendantDays,
+  emptyAttendantSchedule,
+  normalizeAttendantSchedule,
+  validateAttendantSchedule,
+  type AttendantDay,
+} from '@/composables/attendantSchedule';
+
+export function useAppController() {
+  type Chat = {
+    chatId: string;
+    simulation?: boolean;
+    name?: string;
+    pushname?: string;
+    picture?: string | null;
+    lastMessage?: { body?: string; timestamp?: number };
+    conversation: { state: string; handoffReason?: string; assignedTo?: string };
+  };
+
+  type Msg = {
+    action?: string;
+    reason?: string;
+    id?: string;
+    body?: string;
+    fromMe?: boolean;
+    timestamp?: number;
+    type?: string;
+    hasMedia?: boolean;
+  };
+
+  type TopicSuggestion = {
+    title: string;
+    category: string;
+    alternativeQuestions: string[];
+    keywords: string[];
+    answer: string;
+    source: {
+      chatId: string;
+      name: string;
+      question: string;
+      answer: string;
+      questionMessageId?: string;
+      answerMessageId?: string;
+    };
+  };
+
+  type Category = { _id: string; name: string; enabled?: boolean };
+
+  type SettingsMessageField =
+    | 'unavailableMessage'
+    | 'handoffMessage'
+    | 'assumeMessage'
+    | 'closeMessage'
+    | 'inactivityWarningMessage'
+    | 'inactivityClosingMessage';
+
+  const humanMessageFields: { key: SettingsMessageField; label: string; help: string }[] = [
+    {
+      key: 'handoffMessage',
+      label: 'Mensagem de encaminhamento',
+      help: 'Enviada ao cliente quando a conversa passa a aguardar um atendente.',
+    },
+    {
+      key: 'assumeMessage',
+      label: 'Mensagem ao assumir',
+      help: 'Enviada quando um atendente assume a conversa.',
+    },
+    {
+      key: 'closeMessage',
+      label: 'Mensagem ao encerrar',
+      help: 'Enviada quando o atendimento humano é encerrado.',
+    },
+    {
+      key: 'inactivityWarningMessage',
+      label: 'Aviso de inatividade',
+      help: 'Enviado após o prazo de inatividade sem resposta do cliente.',
+    },
+    {
+      key: 'inactivityClosingMessage',
+      label: 'Encerramento por inatividade',
+      help: 'Enviado se o cliente continuar sem responder após o aviso.',
+    },
+  ];
+
+  const generatingMessage = ref<SettingsMessageField | null>(null),
+    messageGenerationErrors = ref<Partial<Record<SettingsMessageField, string>>>({});
+
+  const improvingFooter = ref(false),
+    footerImprovementError = ref('');
+
+  const testingOpenrouter = ref(false);
+
+  const scheduleComposerOpen = ref(false),
+    schedulePrompt = ref(''),
+    generatingSchedule = ref(false),
+    scheduleError = ref('');
+
+  function pageFromHash(): Page {
+    const value = window.location.hash.slice(1);
+    return isPage(value) ? value : 'home';
+  }
+
+  function installedPwa() {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true
+    );
+  }
+
+  function openingInstalledPwa() {
+    const navigation = performance.getEntriesByType('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    return installedPwa() && navigation?.type === 'navigate';
+  }
+
+  function showHomeOnEntry() {
+    page.value = 'home';
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}#home`,
+    );
+  }
+
+  const authHintKey = 'atendia.hasSession';
+
+  const composerInput = ref<HTMLTextAreaElement | null>(null);
+
+  const viewportHeight = ref(0),
+    viewportOffsetTop = ref(0);
+
+  function syncViewportHeight() {
+    viewportHeight.value = Math.round(window.visualViewport?.height ?? window.innerHeight);
+    viewportOffsetTop.value = Math.round(window.visualViewport?.offsetTop ?? 0);
+  }
+
+  const me = ref<any>(null),
+    page = ref<Page>(pageFromHash()),
+    login = ref(''),
+    password = ref(''),
+    showPassword = ref(false),
+    error = ref(''),
+    busy = ref(false),
+    chats = ref<Chat[]>([]),
+    selected = ref<Chat | null>(null),
+    messages = ref<Msg[]>([]),
+    messagesViewport = ref<HTMLElement | null>(null),
+    editor = ref(''),
+    search = ref(''),
+    filter = ref(''),
+    cursor = ref<number | null>(0),
+    msgCursor = ref<number | null>(0),
+    settings = ref<any>(null),
+    session = ref<any>(null),
+    qr = ref(''),
+    pairingMode = ref<'qr' | 'code'>('qr'),
+    pairingPhone = ref(''),
+    pairingCode = ref(''),
+    pairingError = ref(''),
+    topics = ref<any[]>([]),
+    topicForm = ref<any>(null),
+    categoryRows = ref<Category[]>([]),
+    categoryForm = ref<{ _id?: string; name: string; enabled: boolean } | null>(null),
+    categorySearch = ref(''),
+    categoryNameInput = ref<HTMLInputElement | null>(null),
+    knowledgeSearch = ref(''),
+    knowledgeCategory = ref(''),
+    knowledgeEnabled = ref(''),
+    handoffCount = ref(0),
+    draftQuestion = ref(''),
+    draftNotes = ref(''),
+    draftModalOpen = ref(false),
+    draftQuestionInput = ref<HTMLTextAreaElement | null>(null),
+    topicTitleInput = ref<HTMLInputElement | null>(null),
+    menuOpen = ref(false),
+    qrLoading = ref(false),
+    qrMessage = ref(''),
+    online = ref(navigator.onLine);
+
+  const {
+    SpeechRecognitionClass,
+    dictationField,
+    dictationStopping,
+    dictationError,
+    cancelDictation,
+    toggleDictation,
+  } = useDictation(draftQuestion, draftNotes);
+
+  let ws: WebSocket | undefined;
+
+  let statusTimer: ReturnType<typeof setInterval> | undefined;
+
+  let lastQrAt = 0;
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let knowledgeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let chatsRequest = 0,
+    messagesRequest = 0,
+    topicsRequest = 0;
+
+  const chatsLoading = ref(false),
+    messagesLoading = ref(false),
+    topicsLoading = ref(false),
+    statusRefreshing = ref(false),
+    signingOut = ref(false),
+    notificationsSupported = ref(false),
+    pushPermission = ref<NotificationPermission>('default'),
+    pushServerEnabled = ref(false),
+    pushSubscribed = ref(false),
+    pushBusy = ref(false),
+    pushTesting = ref(false),
+    pushError = ref(''),
+    notificationSupportReason = ref<'ok' | 'insecure' | 'ios-browser' | 'unsupported'>(
+      'unsupported',
+    );
+
+  function isIosDevice() {
+    return (
+      /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+  }
+
+  function notificationSupport() {
+    if (!window.isSecureContext) return 'insecure' as const;
+    if (isIosDevice() && !installedPwa()) return 'ios-browser' as const;
+    if (
+      !('Notification' in window) ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    )
+      return 'unsupported' as const;
+    return 'ok' as const;
+  }
+
+  let pendingChatId = '';
+
+  const conversationModalOpen = ref(false),
+    conversationSuggestions = ref<TopicSuggestion[]>([]),
+    conversationLoading = ref(false),
+    conversationError = ref(''),
+    conversationScanned = ref(false),
+    conversationWarning = ref(''),
+    conversationCount = ref(20),
+    conversationRequestedCount = ref(20),
+    conversationScannedCount = ref<number | null>(null),
+    selectedSuggestion = ref<TopicSuggestion | null>(null);
+
+  let conversationRequest: AbortController | undefined;
+
+  const validConversationCount = computed(
+    () =>
+      Number.isInteger(Number(conversationCount.value)) &&
+      Number(conversationCount.value) >= 1 &&
+      Number(conversationCount.value) <= 100,
+  );
+
+  type ToastKind = 'error' | 'warning' | 'success' | 'info';
+
+  type Toast = { id: number; kind: ToastKind; message: string };
+
+  const toasts = ref<Toast[]>([]),
+    toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  let nextToastId = 0;
+
+  function dismissToast(id: number) {
+    const timer = toastTimers.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimers.delete(id);
+    toasts.value = toasts.value.filter((toast) => toast.id !== id);
+  }
+
+  function showToast(kind: ToastKind, message: string) {
+    const text = message.trim();
+    if (!text) return;
+    if (
+      kind !== 'error' &&
+      toasts.value.length >= 3 &&
+      toasts.value.every((toast) => toast.kind === 'error')
+    )
+      return;
+    while (toasts.value.length >= 3)
+      dismissToast(toasts.value.find((toast) => toast.kind !== 'error')?.id ?? toasts.value[0].id);
+    const id = ++nextToastId;
+    toasts.value = [...toasts.value, { id, kind, message: text }];
+    if (kind !== 'error') {
+      toastTimers.set(
+        id,
+        setTimeout(() => dismissToast(id), kind === 'success' ? 6000 : 9000),
+      );
+    }
+  }
+
+  function clearToasts() {
+    for (const toast of toasts.value) dismissToast(toast.id);
+  }
+
+  watch(
+    error,
+    (message) => {
+      if (!message || !me.value) return;
+      showToast('error', message);
+      error.value = '';
+    },
+    { flush: 'sync' },
+  );
+
+  const categories = computed(() => categoryRows.value.map((category) => category.name));
+
+  const visibleCategories = computed(() => {
+    const query = categorySearch.value
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('pt-BR');
+    return categoryRows.value.filter((category) =>
+      category.name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLocaleLowerCase('pt-BR')
+        .includes(query),
+    );
+  });
+
+  const whatsappState = computed(() =>
+    !online.value || !session.value || session.value.status === 'UNAVAILABLE'
+      ? 'unknown'
+      : session.value.status === 'WORKING'
+        ? 'connected'
+        : [
+              'SCAN_QR_CODE',
+              'STARTING',
+              'PASSKEY_REQUIRED',
+              'PASSKEY_CONFIRMATION_REQUIRED',
+            ].includes(session.value.status)
+          ? 'pending'
+          : session.value.status === 'FAILED'
+            ? 'failed'
+            : 'disconnected',
+  );
+
+  const whatsappSidebarLabel = computed(
+    () =>
+      (
+        ({
+          connected: 'WhatsApp conectado',
+          pending: 'Conectando WhatsApp',
+          failed: 'Falha no WhatsApp',
+          disconnected: 'WhatsApp desconectado',
+          unknown: 'Verificando WhatsApp',
+        }) as Record<string, string>
+      )[whatsappState.value],
+  );
+
+  function formatWhatsappPhone(value: unknown) {
+    const number = String(value || '')
+      .split('@')[0]
+      .trim();
+    const digits = number.replace(/\D/g, '');
+    if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+      const local = digits.slice(4);
+      return `+55 (${digits.slice(2, 4)}) ${local.slice(0, -4)}-${local.slice(-4)}`;
+    }
+    return /^\d{10,15}$/.test(digits) ? `+${digits}` : number;
+  }
+
+  const connectedPhone = computed(() => formatWhatsappPhone(session.value?.connectedNumber));
+
+  function formatPairingPhone(value: string) {
+    const digits = value.replace(/\D/g, '').slice(0, 15);
+    if (!digits) return '';
+    if (!digits.startsWith('55') || digits.length <= 2) return `+${digits}`;
+    const area = digits.slice(2, 4),
+      local = digits.slice(4),
+      prefix = `+55 (${area}${area.length === 2 ? ') ' : ''}`;
+    if (!local) return prefix;
+    const split = local[0] === '9' ? 5 : 4;
+    return (
+      prefix + (local.length > split ? `${local.slice(0, split)}-${local.slice(split)}` : local)
+    );
+  }
+
+  function onPairingPhoneInput(event: Event) {
+    const input = event.target as HTMLInputElement,
+      raw = input.value;
+    const digitsBefore = raw.slice(0, input.selectionStart ?? raw.length).replace(/\D/g, '').length;
+    const formatted = formatPairingPhone(raw);
+    pairingPhone.value = formatted;
+    input.value = formatted;
+    let position = 0,
+      seen = 0;
+    while (position < formatted.length && seen < digitsBefore) {
+      if (/\d/.test(formatted[position])) seen++;
+      position++;
+    }
+    input.setSelectionRange(position, position);
+  }
+
+  const simulation = ref<{ items: Msg[]; state: 'AI' | 'WAITING_HUMAN' | 'HUMAN' } | null>(null);
+
+  const simulationRole = ref<'customer' | 'attendant'>('customer');
+
+  const simulationImage = ref<File | null>(null),
+    simulationImageInput = ref<HTMLInputElement | null>(null);
+
+  function chooseSimulationImage(event: Event) {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    if (
+      !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) ||
+      file.size > 5 * 1024 * 1024
+    ) {
+      error.value = 'Selecione uma imagem JPG, PNG, WebP ou GIF de até 5 MB.';
+      simulationImageInput.value!.value = '';
+      return;
+    }
+    simulationImage.value = file;
+    error.value = '';
+  }
+
+  function imageDataUrl(file: File) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function clearSimulationImage() {
+    simulationImage.value = null;
+    if (simulationImageInput.value) simulationImageInput.value.value = '';
+  }
+
+  const simulationNeedsRetry = computed(
+    () => simulation.value?.state === 'AI' && simulation.value.items.at(-1)?.action === 'customer',
+  );
+
+  const visibleChats = computed(() => {
+    const show =
+      settings.value?.simulationEnabled &&
+      (!search.value || 'simulação'.includes(search.value.toLocaleLowerCase().trim())) &&
+      (!filter.value || filter.value === simulation.value?.state);
+    if (!show) return chats.value;
+    const last = simulation.value?.items.at(-1);
+    const fake: Chat = {
+      chatId: '__simulation__',
+      simulation: true,
+      name: 'Simulação',
+      lastMessage: last ? { body: last.body, timestamp: last.timestamp } : undefined,
+      conversation: { state: simulation.value?.state || 'AI' },
+    };
+    return [fake, ...chats.value];
+  });
+
+  async function loadSimulation() {
+    simulation.value = settings.value?.simulationEnabled ? await api('/simulation') : null;
+    if (selected.value?.simulation && !settings.value?.simulationEnabled) selected.value = null;
+  }
+
+  async function api(path: string, options: RequestInit = {}) {
+    const request = () =>
+      fetch('/api' + path, {
+        credentials: 'include',
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {}),
+        },
+        ...options,
+      });
+    let r = await request();
+    if (r.status === 429 && (!options.method || options.method === 'GET')) {
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      r = await request();
+    }
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(
+        r.status === 429
+          ? 'Muitas solicitações. Aguarde alguns segundos.'
+          : body.error || `Erro ${r.status}`,
+      );
+    }
+    return r.headers.get('content-type')?.includes('application/json') ? r.json() : r;
+  }
+
+  function urlBase64ToUint8Array(value: string) {
+    const padding = '='.repeat((4 - (value.length % 4)) % 4);
+    const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const bytes = new Uint8Array(raw.length);
+    for (let index = 0; index < raw.length; index++) bytes[index] = raw.charCodeAt(index);
+    return bytes;
+  }
+
+  async function activeRegistration() {
+    if (!('serviceWorker' in navigator)) return null;
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (registration) return registration;
+    if (import.meta.env.DEV) return null;
+    return Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+    ]);
+  }
+
+  async function loadNotificationState() {
+    notificationSupportReason.value = notificationSupport();
+    notificationsSupported.value = notificationSupportReason.value === 'ok';
+    if (!notificationsSupported.value) return;
+    pushPermission.value = Notification.permission;
+    try {
+      const state = await api('/notifications');
+      pushServerEnabled.value = !!state.enabled;
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      pushSubscribed.value = !!subscription;
+    } catch (e) {
+      pushError.value = (e as Error).message;
+    }
+  }
+
+  async function enableNotifications() {
+    if (!notificationsSupported.value || pushBusy.value) return;
+    pushBusy.value = true;
+    pushError.value = '';
+    try {
+      const permission = await Notification.requestPermission();
+      pushPermission.value = permission;
+      if (permission !== 'granted') {
+        pushError.value = 'Permissão de notificações não concedida.';
+        return;
+      }
+      const state = await api('/notifications');
+      pushServerEnabled.value = !!state.enabled;
+      if (!state.enabled || !state.publicKey) {
+        pushError.value = 'O servidor ainda não tem as chaves de notificação configuradas.';
+        return;
+      }
+      const registration = await activeRegistration();
+      if (!registration) {
+        pushError.value = 'Serviço de notificações indisponível. Instale o app e abra pelo ícone.';
+        return;
+      }
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription)
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(state.publicKey) as BufferSource,
+        });
+      await api('/notifications/subscribe', {
+        method: 'POST',
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      pushSubscribed.value = true;
+      showToast('success', 'Notificações ativadas neste dispositivo.');
+    } catch (e) {
+      pushError.value = (e as Error).message;
+    } finally {
+      pushBusy.value = false;
+    }
+  }
+
+  async function disableNotifications() {
+    if (pushBusy.value) return;
+    pushBusy.value = true;
+    pushError.value = '';
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      if (subscription) {
+        await api('/notifications/unsubscribe', {
+          method: 'POST',
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe();
+      }
+      pushSubscribed.value = false;
+      showToast('success', 'Notificações desativadas neste dispositivo.');
+    } catch (e) {
+      pushError.value = (e as Error).message;
+    } finally {
+      pushBusy.value = false;
+    }
+  }
+
+  async function sendTestNotification() {
+    if (pushTesting.value) return;
+    pushTesting.value = true;
+    pushError.value = '';
+    try {
+      const result = await api('/notifications/test', { method: 'POST' });
+      if (result.skipped) pushError.value = 'O servidor ainda não tem as chaves de notificação.';
+      else if (!result.sent)
+        pushError.value = 'Nenhum dispositivo inscrito recebeu a notificação. Ative novamente.';
+      else showToast('success', 'Notificação de teste enviada.');
+    } catch (e) {
+      pushError.value = (e as Error).message;
+    } finally {
+      pushTesting.value = false;
+    }
+  }
+
+  async function openChatById(chatId: string) {
+    if (!chatId) return;
+    setPage('inbox');
+    search.value = '';
+    filter.value = '';
+    if (!chats.value.some((chat) => chat.chatId === chatId)) {
+      try {
+        await loadChats();
+      } catch (e) {
+        error.value = (e as Error).message;
+        return;
+      }
+    }
+    const chat = chats.value.find((item) => item.chatId === chatId);
+    if (!chat) {
+      showToast('warning', 'A conversa que solicitou atendimento não está mais disponível.');
+      return;
+    }
+    await selectChat(chat);
+  }
+
+  async function flushPendingChat() {
+    if (!pendingChatId || !me.value) return;
+    const chatId = pendingChatId;
+    pendingChatId = '';
+    await openChatById(chatId);
+  }
+
+  function consumeChatFromUrl() {
+    const url = new URL(window.location.href);
+    const chatId = url.searchParams.get('chat');
+    if (!chatId) return '';
+    url.searchParams.delete('chat');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    return chatId;
+  }
+
+  function onServiceWorkerMessage(event: MessageEvent) {
+    if (event.data?.type !== 'open-chat' || !event.data.chatId) return;
+    const chatId = String(event.data.chatId);
+    if (me.value) void openChatById(chatId);
+    else pendingChatId = chatId;
+  }
+
+  function setPage(value: Page, updateUrl = true) {
+    page.value = value;
+    if (updateUrl && window.location.hash !== `#${value}`)
+      window.history.pushState(null, '', `#${value}`);
+    menuOpen.value = false;
+    if (value === 'inbox') handoffCount.value = 0;
+    if (value === 'settings') refreshWhatsappStatus().catch(() => {});
+    if (value === 'categories' || value === 'knowledge')
+      loadCategories().catch((e) => (error.value = e.message));
+    if (value === 'knowledge') loadTopics().catch((e) => (error.value = e.message));
+  }
+
+  function scheduleChatSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadChats().catch((e) => (error.value = e.message)), 500);
+  }
+
+  function scheduleKnowledgeSearch() {
+    clearTimeout(knowledgeTimer);
+    knowledgeTimer = setTimeout(() => loadTopics().catch((e) => (error.value = e.message)), 500);
+  }
+
+  function clearQr() {
+    if (qr.value) URL.revokeObjectURL(qr.value);
+    qr.value = '';
+    lastQrAt = 0;
+  }
+
+  const sessionLabel = (status?: string) =>
+    (
+      ({
+        WORKING: 'Conectado',
+        SCAN_QR_CODE: 'Aguardando leitura do QR Code',
+        STARTING: 'Preparando conexão',
+        STOPPED: 'Desconectado',
+        FAILED: 'Falha na conexão',
+        UNAVAILABLE: 'Status indisponível',
+        PASSKEY_REQUIRED: 'Confirmação no celular necessária',
+        PASSKEY_CONFIRMATION_REQUIRED: 'Confirmação no celular necessária',
+      }) as Record<string, string>
+    )[status || ''] || 'Verificando conexão';
+
+  async function act(fn: () => Promise<unknown>) {
+    busy.value = true;
+    error.value = '';
+    try {
+      await fn();
+    } catch (e) {
+      error.value = (e as Error).message;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function signIn() {
+    await act(async () => {
+      me.value = await api('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ login: login.value, password: password.value }),
+      });
+      localStorage.setItem(authHintKey, '1');
+      password.value = '';
+      if (installedPwa()) showHomeOnEntry();
+      await load();
+      connectWs();
+      startStatusTimer();
+      await flushPendingChat();
+    });
+  }
+
+  async function signOut() {
+    if (busy.value || signingOut.value) return;
+    signingOut.value = true;
+    busy.value = true;
+    try {
+      clearToasts();
+      cancelDictation();
+      await api('/auth/logout', { method: 'POST' });
+      conversationRequest?.abort();
+      conversationRequest = undefined;
+      conversationModalOpen.value = false;
+      conversationSuggestions.value = [];
+      conversationScanned.value = false;
+      conversationLoading.value = false;
+      conversationError.value = '';
+      conversationWarning.value = '';
+      conversationCount.value = 20;
+      conversationScannedCount.value = null;
+      selectedSuggestion.value = null;
+      ws?.close();
+      clearQr();
+      if (statusTimer) clearInterval(statusTimer);
+      statusTimer = undefined;
+      localStorage.removeItem(authHintKey);
+      me.value = null;
+      selected.value = null;
+      settings.value = null;
+      simulation.value = null;
+      clearSimulationImage();
+      chats.value = [];
+      messages.value = [];
+      editor.value = '';
+      categoryRows.value = [];
+      categoryForm.value = null;
+      menuOpen.value = false;
+    } finally {
+      signingOut.value = false;
+      busy.value = false;
+    }
+  }
+
+  async function load() {
+    try {
+      await loadSession();
+    } catch (e) {
+      session.value = {
+        status: 'UNAVAILABLE',
+        reason: 'Não foi possível consultar o WhatsApp. Verifique se o serviço está ativo.',
+      };
+      qrMessage.value = (e as Error).message;
+    }
+    const results = await Promise.allSettled([
+      loadChats(),
+      loadSettings(),
+      loadTopics(),
+      loadCategories(),
+    ]);
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected')
+      error.value = String(failed.reason?.message || failed.reason);
+    void loadNotificationState();
+  }
+
+  async function loadChats(more = false) {
+    const request = ++chatsRequest;
+    chatsLoading.value = true;
+    try {
+      if (session.value?.status !== 'WORKING') {
+        chats.value = [];
+        cursor.value = null;
+        return;
+      }
+      const q = new URLSearchParams({ cursor: String(more ? cursor.value || 0 : 0) });
+      if (search.value) q.set('search', search.value);
+      if (filter.value) q.set('state', filter.value);
+      const data = await api('/conversations?' + q);
+      if (request !== chatsRequest) return;
+      chats.value = more ? [...chats.value, ...data.items] : data.items;
+      cursor.value = data.nextCursor;
+      if (selected.value)
+        selected.value =
+          chats.value.find((c) => c.chatId === selected.value?.chatId) || selected.value;
+    } finally {
+      if (request === chatsRequest) chatsLoading.value = false;
+    }
+  }
+
+  async function selectChat(chat: Chat) {
+    selected.value = chat;
+    if (chat.simulation)
+      simulationRole.value = simulation.value?.state === 'HUMAN' ? 'attendant' : 'customer';
+    messages.value = [];
+    msgCursor.value = 0;
+    await nextTick();
+    composerInput.value?.focus({ preventScroll: true });
+    await loadMessages(false, true);
+  }
+
+  async function loadMessages(more = false, openAtLatest = false) {
+    if (!selected.value) return;
+    const request = ++messagesRequest;
+    messagesLoading.value = true;
+    try {
+      const chatId = selected.value.chatId;
+      const viewport = messagesViewport.value;
+      const previousHeight = viewport?.scrollHeight || 0;
+      const previousTop = viewport?.scrollTop || 0;
+      const nearBottom =
+        !viewport || viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 100;
+      const data = selected.value.simulation
+        ? await api('/simulation')
+        : await api(
+            `/conversations/${encodeURIComponent(chatId)}/messages?cursor=${more ? msgCursor.value || 0 : 0}`,
+          );
+      if (request !== messagesRequest) return;
+      if (selected.value?.simulation) simulation.value = data;
+      if (selected.value?.chatId !== chatId) return;
+      messages.value = more ? [...messages.value, ...data.items] : data.items;
+      msgCursor.value = data.nextCursor;
+      await nextTick();
+      const current = messagesViewport.value;
+      if (!current) return;
+      if (more) current.scrollTop = current.scrollHeight - previousHeight + previousTop;
+      else if (openAtLatest || nearBottom) current.scrollTop = current.scrollHeight;
+    } finally {
+      if (request === messagesRequest) messagesLoading.value = false;
+    }
+  }
+
+  function onComposerKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== 'Enter' ||
+      event.isComposing ||
+      event.shiftKey ||
+      event.altKey ||
+      event.metaKey
+    )
+      return;
+    event.preventDefault();
+    void send();
+  }
+
+  async function send() {
+    if (
+      busy.value ||
+      !selected.value ||
+      (!editor.value.trim() && !(selected.value.simulation && simulationImage.value))
+    )
+      return;
+    await act(async () => {
+      if (selected.value!.simulation) {
+        const text = editor.value;
+        const image = simulationImage.value;
+        try {
+          const path =
+            simulation.value?.state === 'HUMAN' && simulationRole.value === 'attendant'
+              ? '/simulation/attendant'
+              : '/simulation';
+          const data = await api(path, {
+            method: 'POST',
+            body: JSON.stringify({
+              text,
+              ...(image ? { imageDataUrl: await imageDataUrl(image) } : {}),
+            }),
+          });
+          editor.value = '';
+          clearSimulationImage();
+          simulation.value = data;
+          messages.value = data.items;
+          msgCursor.value = null;
+          if (data.decision === 'no_reply')
+            showToast('info', 'A IA não responderia a esta mensagem.');
+          await nextTick();
+          if (messagesViewport.value)
+            messagesViewport.value.scrollTop = messagesViewport.value.scrollHeight;
+        } catch (e) {
+          await loadSimulation();
+          messages.value = simulation.value?.items || [];
+          throw e;
+        }
+        return;
+      }
+      await api(`/conversations/${encodeURIComponent(selected.value!.chatId)}/send`, {
+        method: 'POST',
+        body: JSON.stringify({ text: editor.value }),
+      });
+      editor.value = '';
+      await loadMessages();
+      await loadChats();
+    });
+  }
+
+  async function changeSimulationState(action: 'assume' | 'close') {
+    await act(async () => {
+      simulation.value = await api('/simulation/' + action, { method: 'POST' });
+      messages.value = simulation.value?.items || [];
+      simulationRole.value = action === 'assume' ? 'attendant' : 'customer';
+      editor.value = '';
+      clearSimulationImage();
+      await nextTick();
+      if (messagesViewport.value)
+        messagesViewport.value.scrollTop = messagesViewport.value.scrollHeight;
+    });
+  }
+
+  async function retrySimulation() {
+    await act(async () => {
+      const data = await api('/simulation/retry', { method: 'POST' });
+      simulation.value = data;
+      messages.value = data.items;
+      showToast(
+        data.decision === 'no_reply' ? 'info' : 'success',
+        data.decision === 'no_reply'
+          ? 'A IA não responderia a esta mensagem.'
+          : 'Resposta da IA recebida.',
+      );
+      await nextTick();
+      if (messagesViewport.value)
+        messagesViewport.value.scrollTop = messagesViewport.value.scrollHeight;
+    });
+  }
+
+  async function clearSimulation() {
+    await act(async () => {
+      simulation.value = await api('/simulation', { method: 'DELETE' });
+      messages.value = [];
+      editor.value = '';
+      clearSimulationImage();
+      simulationRole.value = 'customer';
+      msgCursor.value = null;
+      showToast('success', 'Simulação limpa.');
+    });
+  }
+
+  async function changeState(action: 'takeover' | 'close') {
+    if (!selected.value) return;
+    await act(async () => {
+      const result = await api(
+        `/conversations/${encodeURIComponent(selected.value!.chatId)}/${action}`,
+        { method: 'POST' },
+      );
+      selected.value = {
+        ...selected.value!,
+        conversation: {
+          ...selected.value!.conversation,
+          state: result.state,
+          assignedTo: result.assignedTo,
+          handoffReason: result.handoffReason,
+        },
+      };
+      if (result.noticeSent === false)
+        showToast(
+          'warning',
+          `Atendimento ${action === 'takeover' ? 'assumido' : 'encerrado'}, mas o aviso ao cliente não foi confirmado pelo WhatsApp.`,
+        );
+      else
+        showToast(
+          'success',
+          action === 'takeover' ? 'Atendimento assumido.' : 'Atendimento encerrado.',
+        );
+      try {
+        await loadChats();
+      } catch (e) {
+        showToast(
+          'warning',
+          `Estado alterado. A lista não pôde ser atualizada: ${(e as Error).message}`,
+        );
+      }
+    });
+  }
+
+  async function suggestReply(m: Msg) {
+    if (!selected.value || !m.id) return;
+    await act(async () => {
+      const r = await api(
+        `/conversations/${encodeURIComponent(selected.value!.chatId)}/suggest-reply`,
+        { method: 'POST', body: JSON.stringify({ messageId: m.id }) },
+      );
+      editor.value = r.text;
+      showToast(
+        r.text ? 'success' : 'info',
+        r.text
+          ? 'Sugestão inserida no editor. Revise antes de enviar.'
+          : 'Sem resposta fundamentada para sugerir.',
+      );
+    });
+  }
+
+  function fromMessage(m: Msg) {
+    setPage('knowledge');
+    draftQuestion.value = m.body || '';
+    draftNotes.value = '';
+    openDraftModal(false);
+  }
+
+  async function loadSession() {
+    session.value = await api('/whatsapp/session');
+    if (session.value.status === 'WORKING') {
+      clearQr();
+      pairingCode.value = '';
+      pairingError.value = '';
+      qrMessage.value = '';
+    }
+    return session.value;
+  }
+
+  let whatsappRefresh: Promise<void> | undefined;
+
+  function refreshWhatsappStatus(): Promise<void> {
+    if (whatsappRefresh) return whatsappRefresh;
+    statusRefreshing.value = true;
+    whatsappRefresh = (async () => {
+      try {
+        const old = session.value?.status;
+        await loadSession();
+        if (old && old !== session.value.status)
+          void loadChats().catch((e) => (error.value = (e as Error).message));
+        if (
+          page.value === 'settings' &&
+          pairingMode.value === 'qr' &&
+          session.value.status === 'SCAN_QR_CODE' &&
+          (old !== 'SCAN_QR_CODE' || !qr.value || Date.now() - lastQrAt > 15000)
+        )
+          await loadQr();
+        if (session.value.status === 'FAILED')
+          qrMessage.value = 'A conexão falhou. Toque em Tentar novamente.';
+      } catch (e) {
+        session.value = { ...session.value, status: 'UNAVAILABLE' };
+        qrMessage.value = (e as Error).message;
+      }
+    })().finally(() => {
+      whatsappRefresh = undefined;
+      statusRefreshing.value = false;
+    });
+    return whatsappRefresh;
+  }
+
+  async function connectWhatsapp() {
+    await act(async () => {
+      clearQr();
+      pairingCode.value = '';
+      pairingError.value = '';
+      qrMessage.value = 'Preparando a conexão. Isso pode levar alguns segundos.';
+      const result = await api('/whatsapp/connect', { method: 'POST' });
+      session.value = { ...session.value, status: result.status };
+      await refreshWhatsappStatus();
+    });
+  }
+
+  async function loadQr() {
+    if (qrLoading.value || session.value?.status !== 'SCAN_QR_CODE') return;
+    qrLoading.value = true;
+    try {
+      const r = await fetch('/api/whatsapp/qr', { credentials: 'include', cache: 'no-store' });
+      if (r.status === 202) {
+        qrMessage.value = 'O QR Code está sendo preparado. Aguarde alguns segundos.';
+        return;
+      }
+      if (!r.ok)
+        throw new Error(
+          r.status === 429
+            ? 'Muitas consultas ao QR Code. Aguarde alguns segundos.'
+            : 'Não foi possível carregar o QR Code.',
+        );
+      if (!r.headers.get('content-type')?.includes('image/png'))
+        throw new Error('Resposta inesperada do WhatsApp.');
+      const next = URL.createObjectURL(await r.blob());
+      clearQr();
+      qr.value = next;
+      lastQrAt = Date.now();
+      qrMessage.value = 'Abra o WhatsApp no celular e leia este código.';
+    } catch (e) {
+      qrMessage.value = (e as Error).message;
+    } finally {
+      qrLoading.value = false;
+    }
+  }
+
+  async function requestPairingCode() {
+    pairingError.value = '';
+    pairingCode.value = '';
+    const phoneNumber = pairingPhone.value.replace(/\D/g, '');
+    if (!/^\d{10,15}$/.test(phoneNumber)) {
+      pairingError.value = 'Informe DDI, DDD e número, somente dígitos.';
+      return;
+    }
+    await act(async () => {
+      try {
+        const result = await api('/whatsapp/request-code', {
+          method: 'POST',
+          body: JSON.stringify({ phoneNumber }),
+        });
+        pairingCode.value = result.code;
+      } catch (e) {
+        pairingError.value = (e as Error).message;
+      }
+    });
+  }
+
+  function choosePairingMode(mode: 'qr' | 'code') {
+    pairingMode.value = mode;
+    pairingError.value = '';
+    if (mode === 'qr') {
+      pairingCode.value = '';
+      void loadQr();
+    }
+  }
+
+  async function disconnectWhatsapp() {
+    await act(async () => {
+      await api('/whatsapp/disconnect', { method: 'POST' });
+      clearQr();
+      pairingCode.value = '';
+      pairingError.value = '';
+      qrMessage.value = 'Sessão desconectada e credenciais removidas.';
+      await loadSession();
+    });
+  }
+
+  function commandLines(value: unknown, fallback: string) {
+    const lines = Array.isArray(value)
+      ? value
+      : typeof value === 'string'
+        ? value.split(/\r?\n/)
+        : [];
+    const commands = lines
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return commands.length ? commands : [fallback];
+  }
+
+  function addAttendantInterval(day: AttendantDay) {
+    if (day.intervals.length >= 4) return;
+    const defaults = [
+      { start: '08:00', end: '12:00' },
+      { start: '13:00', end: '18:00' },
+      { start: '18:00', end: '20:00' },
+      { start: '20:00', end: '22:00' },
+    ];
+    day.intervals.push({ ...defaults[day.intervals.length] });
+    scheduleError.value = '';
+  }
+
+  async function generateAttendantSchedule() {
+    if (!settings.value || generatingSchedule.value) return;
+    scheduleError.value = '';
+    if (!settings.value.aiConfigured) {
+      scheduleError.value = 'Configure o OpenRouter no servidor para gerar a agenda.';
+      return;
+    }
+    const description = schedulePrompt.value.trim();
+    if (description.length < 10) {
+      scheduleError.value = 'Descreva os dias e horários em pelo menos 10 caracteres.';
+      return;
+    }
+    const form = settings.value,
+      previous = JSON.stringify(form.attendantSchedule);
+    generatingSchedule.value = true;
+    try {
+      const result = await api('/settings/generate-attendant-schedule', {
+        method: 'POST',
+        body: JSON.stringify({ description }),
+      });
+      if (settings.value !== form || JSON.stringify(form.attendantSchedule) !== previous) {
+        scheduleError.value =
+          'A agenda foi alterada durante a geração. Gere novamente para evitar perder alterações.';
+        return;
+      }
+      form.attendantSchedule = normalizeAttendantSchedule(result.days);
+      form.attendantScheduleEnabled = true;
+      scheduleComposerOpen.value = false;
+      showToast('success', 'Agenda gerada. Revise os horários e salve as configurações.');
+    } catch (e) {
+      scheduleError.value = (e as Error).message;
+    } finally {
+      generatingSchedule.value = false;
+    }
+  }
+
+  async function loadSettings() {
+    const data = await api('/settings');
+    data.commandAssume = commandLines(data.commandAssume, '/assumir');
+    data.commandClose = commandLines(data.commandClose, '/encerrar');
+    data.attendantSchedule = normalizeAttendantSchedule(data.attendantSchedule);
+    data.attendantScheduleEnabled = !!data.attendantScheduleEnabled;
+    settings.value = data;
+    await loadSimulation();
+  }
+
+  async function saveSettings() {
+    if (!settings.value) return;
+    scheduleError.value = validateAttendantSchedule(
+      settings.value.attendantSchedule,
+      settings.value.attendantScheduleEnabled,
+    );
+    if (scheduleError.value) {
+      showToast('error', scheduleError.value);
+      return;
+    }
+    await act(async () => {
+      await api('/settings', { method: 'PUT', body: JSON.stringify(settings.value) });
+      showToast('success', 'Configurações salvas');
+      await loadSettings();
+    });
+  }
+
+  async function testOpenrouter() {
+    if (testingOpenrouter.value) return;
+    testingOpenrouter.value = true;
+    busy.value = true;
+    error.value = '';
+    try {
+      await api('/settings/test-openrouter', { method: 'POST' });
+      showToast('success', 'Configuração OpenRouter verificada');
+    } catch (e) {
+      error.value = (e as Error).message;
+    } finally {
+      testingOpenrouter.value = false;
+      busy.value = false;
+    }
+  }
+
+  async function generateMessage(field: SettingsMessageField) {
+    if (!settings.value || generatingMessage.value) return;
+    messageGenerationErrors.value = { ...messageGenerationErrors.value, [field]: undefined };
+    if (!settings.value.aiConfigured) {
+      messageGenerationErrors.value = {
+        ...messageGenerationErrors.value,
+        [field]: 'Configure o OpenRouter no servidor para gerar mensagens.',
+      };
+      return;
+    }
+    const form = settings.value,
+      previousText = form[field],
+      instructions = form.additionalInstructions;
+    generatingMessage.value = field;
+    try {
+      const result = await api('/settings/generate-message', {
+        method: 'POST',
+        body: JSON.stringify({ field, additionalInstructions: instructions }),
+      });
+      if (
+        settings.value !== form ||
+        form[field] !== previousText ||
+        form.additionalInstructions !== instructions
+      ) {
+        messageGenerationErrors.value = {
+          ...messageGenerationErrors.value,
+          [field]:
+            'O campo ou as instruções mudaram durante a geração. Clique novamente para atualizar.',
+        };
+        return;
+      }
+      form[field] = result.text;
+      showToast('success', 'Mensagem gerada. Revise o texto e salve as configurações.');
+    } catch (e) {
+      messageGenerationErrors.value = {
+        ...messageGenerationErrors.value,
+        [field]: (e as Error).message,
+      };
+    } finally {
+      generatingMessage.value = null;
+    }
+  }
+
+  async function improveFooter() {
+    if (!settings.value || improvingFooter.value) return;
+    footerImprovementError.value = '';
+    if (!settings.value.aiConfigured) {
+      footerImprovementError.value = 'Configure o OpenRouter no servidor para melhorar o rodapé.';
+      return;
+    }
+    const form = settings.value,
+      currentText = String(form.automaticReplyFooter || ''),
+      instructions = String(form.additionalInstructions || '');
+    improvingFooter.value = true;
+    try {
+      const result = await api('/settings/improve-footer', {
+        method: 'POST',
+        body: JSON.stringify({ currentText, additionalInstructions: instructions }),
+      });
+      if (
+        settings.value !== form ||
+        form.automaticReplyFooter !== currentText ||
+        form.additionalInstructions !== instructions
+      ) {
+        footerImprovementError.value =
+          'O rodapé ou as instruções mudaram durante a geração. Clique novamente para atualizar.';
+        return;
+      }
+      form.automaticReplyFooter = result.text;
+      showToast('success', 'Rodapé melhorado. Revise o texto e salve as configurações.');
+    } catch (e) {
+      footerImprovementError.value = (e as Error).message;
+    } finally {
+      improvingFooter.value = false;
+    }
+  }
+
+  async function loadTopics() {
+    const request = ++topicsRequest;
+    topicsLoading.value = true;
+    try {
+      const q = new URLSearchParams();
+      if (knowledgeSearch.value) q.set('search', knowledgeSearch.value);
+      if (knowledgeCategory.value) q.set('category', knowledgeCategory.value);
+      if (knowledgeEnabled.value) q.set('enabled', knowledgeEnabled.value);
+      const data = await api('/knowledge' + (q.size ? '?' + q : ''));
+      if (request === topicsRequest) topics.value = data;
+    } finally {
+      if (request === topicsRequest) topicsLoading.value = false;
+    }
+  }
+
+  async function loadCategories() {
+    categoryRows.value = await api('/categories');
+  }
+
+  async function focusCategoryName() {
+    await nextTick();
+    categoryNameInput.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    categoryNameInput.value?.focus({ preventScroll: true });
+  }
+
+  function newCategory() {
+    categoryForm.value = { name: '', enabled: true };
+    void focusCategoryName();
+  }
+
+  function editCategory(category: Category) {
+    categoryForm.value = { ...category, enabled: category.enabled !== false };
+    void focusCategoryName();
+  }
+
+  async function saveCategory() {
+    await act(async () => {
+      const category = categoryForm.value!;
+      const categoryId = category._id;
+      const oldName = categoryId
+        ? categoryRows.value.find((row) => row._id === categoryId)?.name
+        : '';
+      await api(categoryId ? `/categories/${categoryId}` : '/categories', {
+        method: categoryId ? 'PATCH' : 'POST',
+        body: JSON.stringify({ name: category.name, enabled: category.enabled }),
+      });
+      categoryForm.value = null;
+      await loadCategories();
+      const newName = categoryRows.value.find((row) => row._id === categoryId)?.name || '';
+      if (oldName && knowledgeCategory.value === oldName) knowledgeCategory.value = newName;
+      if (oldName && topicForm.value?.category === oldName) topicForm.value.category = newName;
+      await loadTopics();
+      showToast('success', 'Categoria salva.');
+    });
+  }
+
+  async function deleteCategory(category: Category) {
+    if (!confirm(`Excluir a categoria "${category.name}"?`)) return;
+    await act(async () => {
+      await api(`/categories/${category._id}`, { method: 'DELETE' });
+      await loadCategories();
+      if (knowledgeCategory.value === category.name) knowledgeCategory.value = '';
+      await loadTopics();
+      showToast('success', 'Categoria excluída.');
+    });
+  }
+
+  async function focusTopicTitle() {
+    await nextTick();
+    topicTitleInput.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    topicTitleInput.value?.focus({ preventScroll: true });
+  }
+
+  function newTopic() {
+    selectedSuggestion.value = null;
+    topicForm.value = {
+      title: '',
+      category: '',
+      alternativeQuestions: [],
+      keywords: [],
+      answer: '',
+      enabled: true,
+    };
+    void focusTopicTitle();
+  }
+
+  function editTopic(t: any) {
+    selectedSuggestion.value = null;
+    topicForm.value = { ...t };
+    void focusTopicTitle();
+  }
+
+  async function openDraftModal(clear = true) {
+    if (clear) {
+      draftQuestion.value = '';
+      draftNotes.value = '';
+    }
+    dictationError.value = '';
+    draftModalOpen.value = true;
+    await nextTick();
+    draftQuestionInput.value?.focus();
+  }
+
+  function closeDraftModal() {
+    if (busy.value) return;
+    cancelDictation();
+    draftModalOpen.value = false;
+  }
+
+  async function saveTopic() {
+    await act(async () => {
+      const t = topicForm.value;
+      await api(t._id ? `/knowledge/${t._id}` : '/knowledge', {
+        method: t._id ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          title: t.title,
+          category: t.category,
+          alternativeQuestions: t.alternativeQuestions,
+          keywords: t.keywords,
+          answer: t.answer,
+          enabled: t.enabled,
+        }),
+      });
+      if (selectedSuggestion.value) {
+        conversationSuggestions.value = conversationSuggestions.value.filter(
+          (item) => item !== selectedSuggestion.value,
+        );
+        selectedSuggestion.value = null;
+        conversationModalOpen.value = conversationSuggestions.value.length > 0;
+      }
+      topicForm.value = null;
+      await loadTopics();
+      showToast('success', t._id ? 'Tópico atualizado.' : 'Tópico criado.');
+    });
+  }
+
+  async function deleteTopic(t: any) {
+    if (!confirm('Excluir este tópico?')) return;
+    await act(async () => {
+      await api(`/knowledge/${t._id}`, { method: 'DELETE' });
+      await loadTopics();
+      showToast('success', 'Tópico excluído.');
+    });
+  }
+
+  async function generateDraft() {
+    await act(async () => {
+      topicForm.value = await api('/knowledge/generate-draft', {
+        method: 'POST',
+        body: JSON.stringify({ question: draftQuestion.value, notes: draftNotes.value }),
+      });
+      if (!categories.value.includes(topicForm.value.category)) topicForm.value.category = '';
+      topicForm.value.enabled = true;
+      draftQuestion.value = '';
+      draftNotes.value = '';
+      draftModalOpen.value = false;
+      showToast('success', 'Rascunho gerado. Revise e salve para publicar.');
+      await focusTopicTitle();
+    });
+  }
+
+  function openConversationModal() {
+    conversationModalOpen.value = true;
+  }
+
+  function closeConversationModal() {
+    if (!conversationLoading.value) conversationModalOpen.value = false;
+  }
+
+  async function analyzeConversations() {
+    if (!validConversationCount.value) {
+      conversationError.value = 'Informe uma quantidade inteira entre 1 e 100 conversas.';
+      return;
+    }
+    const count = Number(conversationCount.value),
+      controller = new AbortController();
+    conversationRequest = controller;
+    conversationLoading.value = true;
+    conversationError.value = '';
+    conversationWarning.value = '';
+    conversationScanned.value = false;
+    conversationScannedCount.value = null;
+    conversationSuggestions.value = [];
+    try {
+      const data = await api('/knowledge/suggest-from-conversations', {
+        method: 'POST',
+        body: JSON.stringify({ count }),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      conversationRequestedCount.value = count;
+      conversationScannedCount.value = data.scannedChats;
+      conversationSuggestions.value = data.suggestions;
+      conversationScanned.value = true;
+      const warnings: string[] = [];
+      if (data.scannedChats < count)
+        warnings.push(
+          `Foram encontradas apenas ${data.scannedChats} conversas privadas entre as conversas consultadas.`,
+        );
+      if (data.failedChats || data.failedBatches)
+        warnings.push('Algumas conversas não puderam ser analisadas. Você pode tentar novamente.');
+      conversationWarning.value = warnings.join(' ');
+    } catch (e) {
+      if (!controller.signal.aborted) conversationError.value = (e as Error).message;
+    } finally {
+      if (conversationRequest === controller) {
+        conversationRequest = undefined;
+        conversationLoading.value = false;
+      }
+    }
+  }
+
+  function reviewSuggestion(item: TopicSuggestion) {
+    selectedSuggestion.value = item;
+    topicForm.value = {
+      title: item.title,
+      category: categories.value.includes(item.category) ? item.category : '',
+      alternativeQuestions: [...item.alternativeQuestions],
+      keywords: [...item.keywords],
+      answer: item.answer,
+      enabled: true,
+    };
+    conversationModalOpen.value = false;
+    void focusTopicTitle();
+  }
+
+  function cancelTopic() {
+    topicForm.value = null;
+    if (selectedSuggestion.value) {
+      selectedSuggestion.value = null;
+      conversationModalOpen.value = true;
+    }
+  }
+
+  function connectWs() {
+    ws?.close();
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.event === 'session.status') {
+        const status = String(msg.data.status || 'UNAVAILABLE');
+        session.value = { ...session.value, status, connectedNumber: null };
+        if (status !== 'SCAN_QR_CODE') clearQr();
+        if (status === 'SCAN_QR_CODE' && page.value === 'settings' && pairingMode.value === 'qr')
+          void loadQr();
+        if (status === 'WORKING') {
+          qrMessage.value = '';
+          void refreshWhatsappStatus();
+        }
+        void loadChats().catch(() => {});
+        return;
+      }
+      if (
+        ['conversation.updated', 'conversation.new-message', 'handoff.requested'].includes(
+          msg.event,
+        )
+      ) {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+          loadChats().catch(() => {});
+          if (selected.value && msg.data.chatId === selected.value.chatId)
+            loadMessages().catch(() => {});
+        }, 350);
+        if (msg.event === 'handoff.requested') {
+          handoffCount.value++;
+          showToast('warning', 'Uma conversa solicitou atendimento humano.');
+        }
+      }
+    };
+    ws.onclose = () => {
+      if (me.value) setTimeout(connectWs, 4000);
+    };
+  }
+
+  function startStatusTimer() {
+    if (statusTimer) clearInterval(statusTimer);
+    statusTimer = setInterval(() => {
+      if (me.value && online.value) void refreshWhatsappStatus();
+    }, 15000);
+  }
+
+  const onOnline = () => {
+      online.value = true;
+      if (me.value) void refreshWhatsappStatus();
+    },
+    onOffline = () => (online.value = false);
+
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && me.value && online.value)
+      void refreshWhatsappStatus();
+  };
+
+  const onPageHistory = () => {
+    const value = pageFromHash();
+    if (page.value !== value) {
+      if (me.value) setPage(value, false);
+      else page.value = value;
+    }
+  };
+
+  onMounted(async () => {
+    pendingChatId = consumeChatFromUrl();
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+    syncViewportHeight();
+    window.visualViewport?.addEventListener('resize', syncViewportHeight);
+    window.visualViewport?.addEventListener('scroll', syncViewportHeight);
+    window.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('popstate', onPageHistory);
+    window.addEventListener('hashchange', onPageHistory);
+    document.addEventListener('visibilitychange', onVisible);
+    if (!localStorage.getItem(authHintKey)) return;
+    try {
+      me.value = await api('/auth/me');
+    } catch {
+      localStorage.removeItem(authHintKey);
+      return;
+    }
+    if (openingInstalledPwa()) showHomeOnEntry();
+    await load();
+    connectWs();
+    startStatusTimer();
+    await flushPendingChat();
+  });
+
+  onUnmounted(() => {
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+    window.visualViewport?.removeEventListener('resize', syncViewportHeight);
+    window.visualViewport?.removeEventListener('scroll', syncViewportHeight);
+    window.removeEventListener('resize', syncViewportHeight);
+    clearToasts();
+    cancelDictation();
+    conversationRequest?.abort();
+    ws?.close();
+    clearQr();
+    if (statusTimer) clearInterval(statusTimer);
+    clearTimeout(searchTimer);
+    clearTimeout(knowledgeTimer);
+    clearTimeout(refreshTimer);
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('popstate', onPageHistory);
+    window.removeEventListener('hashchange', onPageHistory);
+    document.removeEventListener('visibilitychange', onVisible);
+  });
+
+  const sortedMessages = computed(() =>
+    [...messages.value].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)),
+  );
+
+  const stateLabel = (state: string) =>
+    (({ AI: 'IA', WAITING_HUMAN: 'Solicitou atendente', HUMAN: 'Humano' }) as any)[state] || state;
+
+  function conversationStatus(chat: Chat) {
+    if (chat.conversation.state === 'HUMAN')
+      return chat.conversation.assignedTo === 'external_phone'
+        ? 'Em atendimento humano · celular'
+        : 'Em atendimento humano · painel';
+    if (chat.conversation.state === 'WAITING_HUMAN') return 'Aguardando atendente';
+    return 'Conversando com IA';
+  }
+
+  const stamp = (ts?: number) =>
+    ts
+      ? new Date(ts * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      : '';
+
+  const failedPictures = ref<Set<string>>(new Set());
+
+  function avatarSrc(chat: Chat) {
+    const value = chat.picture;
+    if (!value || failedPictures.value.has(value)) return '';
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function avatarInitials(chat: Chat) {
+    const name = (chat.name || chat.pushname || '').trim();
+    if (!name) return '';
+    return name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join('')
+      .toLocaleUpperCase('pt-BR');
+  }
+
+  function avatarTone(chat: Chat) {
+    return [...chat.chatId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
+  }
+
+  function markPictureFailed(url: string) {
+    failedPictures.value = new Set([...failedPictures.value, url]);
+  }
+  return {
+    attendantDayNames,
+    humanMessageFields,
+    generatingMessage,
+    messageGenerationErrors,
+    improvingFooter,
+    footerImprovementError,
+    testingOpenrouter,
+    scheduleComposerOpen,
+    schedulePrompt,
+    generatingSchedule,
+    scheduleError,
+    SpeechRecognitionClass,
+    dictationField,
+    dictationStopping,
+    dictationError,
+    toggleDictation,
+    composerInput,
+    viewportHeight,
+    viewportOffsetTop,
+    me,
+    page,
+    login,
+    password,
+    showPassword,
+    error,
+    busy,
+    chatsLoading,
+    messagesLoading,
+    topicsLoading,
+    statusRefreshing,
+    signingOut,
+    selected,
+    messages,
+    messagesViewport,
+    editor,
+    search,
+    filter,
+    cursor,
+    msgCursor,
+    settings,
+    session,
+    qr,
+    pairingMode,
+    pairingPhone,
+    pairingCode,
+    pairingError,
+    topics,
+    topicForm,
+    categoryRows,
+    categoryForm,
+    categorySearch,
+    categoryNameInput,
+    knowledgeSearch,
+    knowledgeCategory,
+    knowledgeEnabled,
+    handoffCount,
+    draftQuestion,
+    draftNotes,
+    draftModalOpen,
+    draftQuestionInput,
+    topicTitleInput,
+    menuOpen,
+    qrLoading,
+    qrMessage,
+    online,
+    conversationModalOpen,
+    conversationSuggestions,
+    conversationLoading,
+    conversationError,
+    conversationScanned,
+    conversationWarning,
+    conversationCount,
+    conversationRequestedCount,
+    conversationScannedCount,
+    selectedSuggestion,
+    validConversationCount,
+    toasts,
+    dismissToast,
+    notificationsSupported,
+    pushPermission,
+    pushServerEnabled,
+    pushSubscribed,
+    pushBusy,
+    pushTesting,
+    pushError,
+    notificationSupportReason,
+    enableNotifications,
+    disableNotifications,
+    sendTestNotification,
+    openChatById,
+    categories,
+    visibleCategories,
+    whatsappState,
+    whatsappSidebarLabel,
+    connectedPhone,
+    onPairingPhoneInput,
+    simulation,
+    simulationRole,
+    simulationImage,
+    simulationImageInput,
+    chooseSimulationImage,
+    clearSimulationImage,
+    simulationNeedsRetry,
+    visibleChats,
+    setPage,
+    scheduleChatSearch,
+    scheduleKnowledgeSearch,
+    sessionLabel,
+    signIn,
+    signOut,
+    load,
+    loadChats,
+    selectChat,
+    loadMessages,
+    onComposerKeydown,
+    send,
+    changeSimulationState,
+    retrySimulation,
+    clearSimulation,
+    changeState,
+    suggestReply,
+    fromMessage,
+    refreshWhatsappStatus,
+    connectWhatsapp,
+    loadQr,
+    requestPairingCode,
+    choosePairingMode,
+    disconnectWhatsapp,
+    addAttendantInterval,
+    generateAttendantSchedule,
+    saveSettings,
+    testOpenrouter,
+    generateMessage,
+    improveFooter,
+    loadTopics,
+    newCategory,
+    editCategory,
+    saveCategory,
+    deleteCategory,
+    newTopic,
+    editTopic,
+    openDraftModal,
+    closeDraftModal,
+    saveTopic,
+    deleteTopic,
+    generateDraft,
+    openConversationModal,
+    closeConversationModal,
+    analyzeConversations,
+    reviewSuggestion,
+    cancelTopic,
+    sortedMessages,
+    stateLabel,
+    conversationStatus,
+    stamp,
+    avatarSrc,
+    avatarInitials,
+    avatarTone,
+    markPictureFailed,
+  };
+}
+
+export type AppController = ReturnType<typeof useAppController>;

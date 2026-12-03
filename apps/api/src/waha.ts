@@ -3,6 +3,7 @@ export type WahaMessage = {
   id?: string;
   chatId?: string;
   from?: string;
+  to?: string;
   fromMe?: boolean;
   body?: string;
   type?: string;
@@ -13,10 +14,33 @@ export type WahaMessage = {
   quotedMsg?: { id?: string; chatId?: string };
   replyTo?: { id?: string; chatId?: string } | string;
 };
-export function privateChat(id: string) {
-  return /@c\.us$/.test(id);
+function phoneJid(value: unknown) {
+  const match = /^(\d+)(?:@s\.whatsapp\.net|@c\.us)$/.exec(String(value || ''));
+  return match ? `${match[1]}@c.us` : '';
 }
-async function request(path: string, method = 'GET', body?: unknown, accept = 'application/json') {
+export function privateChat(id: string) {
+  return /@c\.us$|@lid$/.test(id);
+}
+export function canonicalChatId(message: WahaMessage) {
+  const info = (message._data as any)?.Info || {};
+  const raw = String(
+    info.Chat ||
+      message.chatId ||
+      (message.fromMe ? message.to : message.from) ||
+      message.from ||
+      '',
+  );
+  if (/@s\.whatsapp\.net$/.test(raw)) return raw.replace(/@s\.whatsapp\.net$/, '@c.us');
+  if (!raw.endsWith('@lid')) return raw;
+  return phoneJid(info.SenderAlt) || phoneJid(info.RecipientAlt) || raw;
+}
+async function request(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  accept = 'application/json',
+  timeoutMs = 25000,
+) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const response = await fetch(`${config.WAHA_URL}${path}`, {
       method,
@@ -26,7 +50,7 @@ async function request(path: string, method = 'GET', body?: unknown, accept = 'a
         'Content-Type': 'application/json',
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status === 429 && method === 'GET' && attempt < 2) {
       const seconds = Number(response.headers.get('retry-after'));
@@ -42,11 +66,10 @@ async function request(path: string, method = 'GET', body?: unknown, accept = 'a
       continue;
     }
     if (!response.ok) throw new Error(`WAHA ${response.status}`);
-    return accept === 'image/png'
-      ? Buffer.from(await response.arrayBuffer())
-      : response.status === 204 || method === 'DELETE'
-        ? {}
-        : response.json();
+    if (accept === 'image/png') return Buffer.from(await response.arrayBuffer());
+    if (response.status === 204 || method === 'DELETE') return {};
+    const text = await response.text();
+    return text ? JSON.parse(text) : {};
   }
   throw new Error('WAHA 429');
 }
@@ -91,6 +114,14 @@ export const waha = {
     ) as Promise<WahaMessage[]>,
   sendText: (name: string, chatId: string, text: string) =>
     request('/api/sendText', 'POST', { session: name, chatId, text }) as Promise<WahaMessage>,
+  setTyping: (name: string, chatId: string, typing: boolean) =>
+    request(
+      `/api/${encodeURIComponent(name)}/presence`,
+      'POST',
+      { chatId, presence: typing ? 'typing' : 'paused' },
+      'application/json',
+      5000,
+    ),
   media: async (url: string, maxBytes = 25 * 1024 * 1024) => {
     const source = new URL(url, config.WAHA_URL);
     const target = new URL(config.WAHA_URL);

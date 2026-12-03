@@ -231,6 +231,24 @@ const jobSchema = new Schema(
 );
 jobSchema.index({ status: 1, dueAt: 1 });
 export const AutomationJob = mongoose.model('AutomationJob', jobSchema, 'automation_jobs');
+const pushSubscriptionSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    endpoint: { type: String, required: true },
+    expirationTime: { type: Number, default: null },
+    keys: {
+      p256dh: { type: String, required: true },
+      auth: { type: String, required: true },
+    },
+  },
+  opts,
+);
+pushSubscriptionSchema.index({ userId: 1, endpoint: 1 }, { unique: true });
+export const PushSubscription = mongoose.model(
+  'PushSubscription',
+  pushSubscriptionSchema,
+  'push_subscriptions',
+);
 export const userSettings = async (userId: string) =>
   Settings.findOneAndUpdate({ userId }, { $setOnInsert: { userId } }, { upsert: true, new: true });
 export async function migrateLegacyCommands() {

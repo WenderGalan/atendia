@@ -46,5 +46,8 @@ const schema = z.object({
   OPENROUTER_TEXT_MODEL: z.string().default(''),
   OPENROUTER_IMAGE_MODEL: z.string().default(''),
   OPENROUTER_TRANSCRIPTION_MODEL: z.string().default(''),
+  VAPID_PUBLIC_KEY: z.string().default(''),
+  VAPID_PRIVATE_KEY: z.string().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:admin@atendia.local'),
 });
 export const config = schema.parse(process.env);

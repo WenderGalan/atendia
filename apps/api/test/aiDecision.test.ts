@@ -124,6 +124,34 @@ describe('decisão estruturada da IA', () => {
     expect(await relevantTopics('user-1', 'Vocês fazem entrega?')).toEqual([]);
   });
 
+  it('encontra fatos que aparecem apenas na resposta cadastrada', async () => {
+    vi.mocked(KnowledgeTopic.find).mockReturnValueOnce({
+      lean: async () => [
+        {
+          _id: 'topic-1',
+          title: 'Trocas',
+          category: '',
+          alternativeQuestions: [],
+          keywords: [],
+          answer: 'Para trocar um produto, apresente o comprovante e o item sem uso.',
+        },
+      ],
+    } as any);
+    const topics = await relevantTopics('user-1', 'Preciso levar o comprovante?');
+    expect(topics.map((topic) => String(topic._id))).toEqual(['topic-1']);
+  });
+
+  it('instrui o modelo a adaptar os fatos à pergunta, sem copiar o tópico inteiro', async () => {
+    await decide('user-1', 'Vocês fazem entrega?', [], 0);
+    const request = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    const instruction = request.messages[0].content;
+    expect(instruction).toContain('fonte de fatos, não uma resposta pronta');
+    expect(instruction).toContain('somente os fatos pertinentes');
+    expect(instruction).toContain('menor conjunto de fatos que resolve a pergunta');
+    expect(instruction).toContain('não copie a resposta inteira');
+    expect(request.messages[1].content).toContain('Vocês fazem entrega?');
+  });
+
   it('responde ao horário atual com ressalva quando só o cliente informou os períodos', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-02T20:00:00Z'));
