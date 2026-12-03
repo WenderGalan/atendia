@@ -6,6 +6,7 @@ const userSchema = new Schema(
   {
     name: { type: String, required: true },
     login: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    avatar: { type: String, default: '' },
     passwordHash: { type: String, required: true },
     enabled: { type: Boolean, default: true },
     sessionHashes: { type: [String], default: [] },

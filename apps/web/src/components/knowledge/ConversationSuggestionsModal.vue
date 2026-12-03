@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageCircle, Sparkles, X, Pencil, LoaderCircle } from 'lucide-vue-next';
+import { MessageCircle, Sparkles, X, Pencil, Trash2, LoaderCircle } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 const {
   login,
@@ -19,6 +19,7 @@ const {
   validConversationCount,
   closeConversationModal,
   analyzeConversations,
+  removeSuggestion,
   reviewSuggestion,
 } = useAppContext();
 </script>
@@ -157,10 +158,20 @@ const {
               {{ item.source.answer }}
             </p>
           </details>
-          <button class="btn btn-soft mt-4" type="button" @click="reviewSuggestion(item)">
-            <Pencil :size="16" />
-            Revisar tópico {{ index + 1 }}
-          </button>
+          <div class="suggestion-card-actions">
+            <button
+              class="text-action danger-link text-sm"
+              type="button"
+              @click="removeSuggestion(item)"
+            >
+              <Trash2 :size="15" />
+              Remover
+            </button>
+            <button class="btn btn-soft" type="button" @click="reviewSuggestion(item)">
+              <Pencil :size="16" />
+              Revisar tópico {{ index + 1 }}
+            </button>
+          </div>
         </div>
       </div>
     </div>

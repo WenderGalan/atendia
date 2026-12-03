@@ -34,6 +34,7 @@ import {
   renameTopicCategory,
 } from './categories.js';
 import { sessionToken, verifySession, tokenHash, safeEqual } from './security.js';
+import { accountPayload, passwordInput, profileInput } from './account.js';
 import { waha, privateChat } from './waha.js';
 import {
   onWahaEvent,
@@ -78,6 +79,8 @@ const app = Fastify({
       'req.headers.cookie',
       'req.headers.authorization',
       'req.body.password',
+      'req.body.currentPassword',
+      'req.body.newPassword',
       'req.body.openRouterApiKey',
     ],
   },
@@ -288,7 +291,7 @@ app.post(
       path: '/',
       maxAge: 7 * 86400,
     });
-    return { id: String(user._id), name: user.name, login: user.login };
+    return accountPayload(user);
   },
 );
 app.post('/api/auth/logout', schema('Sair', 'Auth'), async (req, reply) => {
@@ -302,8 +305,51 @@ app.post('/api/auth/logout', schema('Sair', 'Auth'), async (req, reply) => {
 });
 app.get('/api/auth/me', schema('Conta atual', 'Auth'), async (req) => {
   const user = await User.findById(id(req));
-  return { id: String(user?._id), name: user?.name, login: user?.login };
+  return user ? accountPayload(user) : { id: id(req), name: '', login: '', avatar: '' };
 });
+app.put('/api/account', schema('Atualizar dados da conta', 'Account'), async (req, reply) => {
+  const data = profileInput.parse(req.body);
+  if (await User.exists({ login: data.login, _id: { $ne: id(req) } })) {
+    reply.code(409);
+    return { error: 'Este usuário já está em uso' };
+  }
+  try {
+    await User.updateOne({ _id: id(req) }, { $set: data });
+  } catch (error: any) {
+    if (error?.code === 11000) {
+      reply.code(409);
+      return { error: 'Este usuário já está em uso' };
+    }
+    throw error;
+  }
+  const user = await User.findById(id(req));
+  return user ? accountPayload(user) : { id: id(req), name: '', login: '', avatar: '' };
+});
+app.put(
+  '/api/account/password',
+  {
+    ...schema('Alterar senha da conta', 'Account'),
+    config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+  },
+  async (req, reply) => {
+    const { currentPassword, newPassword } = passwordInput.parse(req.body);
+    const user = await User.findById(id(req));
+    if (!user || !(await argon2.verify(user.passwordHash, currentPassword))) {
+      reply.code(400);
+      return { error: 'Senha atual incorreta' };
+    }
+    if (currentPassword === newPassword) {
+      reply.code(400);
+      return { error: 'A nova senha precisa ser diferente da atual' };
+    }
+    user.passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id });
+    // Mantém apenas a sessão atual: os outros dispositivos precisam entrar de novo.
+    const token = req.cookies.atendia;
+    user.sessionHashes = token ? [tokenHash(token)] : [];
+    await user.save();
+    return { ok: true };
+  },
+);
 app.get('/api/dashboard', schema('Indicadores da tela Início', 'Dashboard'), async (req, reply) => {
   const query = z
     .object({
@@ -549,20 +595,31 @@ app.get('/api/whatsapp/session', schema('Sessão WhatsApp', 'WhatsApp'), async (
   try {
     const state: any = await waha.getSession(s.wahaSessionName);
     const status = String(state.status || 'UNKNOWN');
+    const lastConnectedAt = status === 'WORKING' ? new Date() : s.lastConnectedAt;
     await WhatsappSession.updateOne(
       { _id: s._id },
       {
         $set: {
           status,
           connectedNumber: state.me?.id || null,
-          lastConnectedAt: status === 'WORKING' ? new Date() : s.lastConnectedAt,
+          lastConnectedAt,
         },
       },
     );
-    return { status, connectedNumber: state.me?.id || null, reason: state.data?.reason || null };
+    return {
+      status,
+      connectedNumber: state.me?.id || null,
+      reason: state.data?.reason || null,
+      lastConnectedAt,
+    };
   } catch (error) {
     if (String(error).includes('WAHA 404'))
-      return { status: 'STOPPED', connectedNumber: null, reason: null };
+      return {
+        status: 'STOPPED',
+        connectedNumber: null,
+        reason: null,
+        lastConnectedAt: s.lastConnectedAt || null,
+      };
     throw error;
   }
 });

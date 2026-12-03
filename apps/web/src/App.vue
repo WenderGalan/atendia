@@ -22,10 +22,13 @@ import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
 import KnowledgePage from '@/pages/KnowledgePage.vue';
 import SettingsPage from '@/pages/SettingsPage.vue';
+import AccountPage from '@/pages/AccountPage.vue';
 import LoginPage from '@/pages/LoginPage.vue';
 import InstallPrompt from '@/components/InstallPrompt.vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import NotificationDrawer from '@/components/NotificationDrawer.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import SidebarAccountCard from '@/components/SidebarAccountCard.vue';
 
 const context = useAppController();
 provide(appContextKey, context);
@@ -45,8 +48,6 @@ const {
   toasts,
   dismissToast,
   categories,
-  whatsappState,
-  whatsappSidebarLabel,
   setPage,
   signOut,
 } = context;
@@ -110,6 +111,7 @@ const {
       </div>
     </TransitionGroup>
     <NotificationDrawer />
+    <ConfirmDialog />
     <div v-if="menuOpen" class="mobile-scrim" @click="menuOpen = false"></div>
     <aside
       class="desktop-side w-60 shrink-0 p-5 flex flex-col text-white"
@@ -163,34 +165,17 @@ const {
           <SettingsIcon :size="19" />
           Configurações
         </button>
+        <button
+          class="side-link"
+          :class="{ active: page === 'account' }"
+          @click="setPage('account')"
+        >
+          <UserRound :size="19" />
+          Minha conta
+        </button>
       </nav>
       <div class="mt-auto border-t border-white/10 pt-5">
-        <button
-          class="sidebar-account-card"
-          type="button"
-          :aria-label="`Abrir configurações de ${me.name}. ${whatsappSidebarLabel}`"
-          :aria-current="page === 'settings' ? 'page' : undefined"
-          @click="setPage('settings')"
-        >
-          <span class="sidebar-account-avatar"><UserRound :size="18" /></span>
-          <span class="sidebar-account-copy">
-            <span class="sidebar-account-name">{{ me.name }}</span>
-            <span class="sidebar-account-login">{{ me.login }}</span>
-            <span v-if="DEMO_MODE" class="demo-badge">
-              <Info :size="12" aria-hidden="true" />
-              Demonstração
-            </span>
-            <span
-              class="sidebar-whatsapp-status"
-              :class="'is-' + whatsappState"
-              role="status"
-              aria-live="polite"
-            >
-              <span class="sidebar-whatsapp-dot" aria-hidden="true"></span>
-              {{ whatsappSidebarLabel }}
-            </span>
-          </span>
-        </button>
+        <SidebarAccountCard />
         <button
           class="side-link sidebar-logout"
           type="button"
@@ -241,7 +226,8 @@ const {
       <HomePage v-if="page === 'home'" @navigate="setPage" />
       <InboxPage v-else-if="page === 'inbox'" />
       <KnowledgePage v-else-if="page === 'knowledge'" />
-      <SettingsPage v-else />
+      <SettingsPage v-else-if="page === 'settings'" />
+      <AccountPage v-else />
     </main>
   </div>
   <InstallPrompt />

@@ -620,6 +620,12 @@ h3 {
   outline: 2px solid #20dcc5;
   outline-offset: 2px;
 }
+.sidebar-account-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .sidebar-account-avatar {
   display: grid;
   place-items: center;
@@ -1684,6 +1690,23 @@ input[type='checkbox']:disabled {
   padding: 22px;
   box-shadow: 0 24px 80px rgba(6, 24, 48, 0.28);
 }
+.confirm-dialog {
+  width: min(100%, 440px);
+}
+.confirm-dialog-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #fff4e5;
+  color: #b45309;
+}
+.confirm-dialog-icon.danger {
+  background: #fff0ed;
+  color: #b74735;
+}
 .conversation-state-header {
   display: flex;
   align-items: flex-start;
@@ -1834,6 +1857,14 @@ input[type='checkbox']:disabled {
 }
 .suggestion-card summary {
   cursor: pointer;
+}
+.suggestion-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 15px;
+  flex-wrap: wrap;
+  margin-top: 16px;
 }
 .suggestion-source p {
   margin-top: 8px;
@@ -2145,6 +2176,117 @@ input[type='checkbox']:disabled {
   padding: 8px 14px;
   font-size: 12px;
 }
+.whatsapp-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e3ecee;
+}
+.whatsapp-info-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #dfeaec;
+  border-radius: 12px;
+  background: #f8fbfb;
+}
+.whatsapp-info-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e9f6f2;
+  color: #127c70;
+}
+.whatsapp-info-card > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.whatsapp-info-card strong {
+  color: #17364b;
+  font-size: 12px;
+  font-weight: 800;
+}
+.whatsapp-info-value {
+  color: #17364b;
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.whatsapp-info-card p {
+  color: #637b88;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.whatsapp-info-card.is-online .whatsapp-info-icon {
+  background: #e8f7f0;
+  color: #177d57;
+}
+.whatsapp-info-card.is-online .whatsapp-info-value {
+  color: #147c50;
+}
+.whatsapp-info-card.is-pending .whatsapp-info-icon {
+  background: #fff8e7;
+  color: #986616;
+}
+.whatsapp-info-card.is-pending .whatsapp-info-value {
+  color: #986616;
+}
+.whatsapp-info-card.is-offline .whatsapp-info-icon {
+  background: #fff0ed;
+  color: #b74735;
+}
+.whatsapp-info-card.is-offline .whatsapp-info-value {
+  color: #b74735;
+}
+.whatsapp-help-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin-top: 12px;
+}
+.whatsapp-help-card {
+  padding: 16px;
+  border: 1px solid #dfeaec;
+  border-radius: 12px;
+  background: #fff;
+}
+.whatsapp-help-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #17364b;
+  font-size: 14px;
+  font-weight: 800;
+}
+.whatsapp-help-card h3 svg {
+  flex: none;
+  color: #147f73;
+}
+.whatsapp-help-card ul {
+  display: grid;
+  gap: 5px;
+  margin-top: 9px;
+  padding-left: 18px;
+  color: #5b7583;
+  font-size: 12px;
+  line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .whatsapp-info-grid,
+  .whatsapp-help-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .whatsapp-refresh:focus-visible,
 .whatsapp-controls .pairing-tabs .btn:focus-visible {
   outline: 3px solid #1dbca9;
@@ -2330,10 +2472,81 @@ input[type='checkbox']:disabled {
   }
 }
 /* Organização das configurações */
-.settings-layout {
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 18px;
+  padding: 5px;
+  border: 1px solid #dbe6e4;
+  border-radius: 14px;
+  background: #f4f8f8;
+}
+.settings-tab {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  color: #526b70;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.settings-tab svg {
+  flex: none;
+  color: #147f73;
+}
+.settings-tab:hover {
+  background: #e9f4f1;
+  color: #0f5f56;
+}
+.settings-tab.active {
+  background: #fff;
+  color: #0f5f56;
+  box-shadow: 0 2px 8px rgba(16, 43, 70, 0.08);
+}
+.settings-tab:focus-visible {
+  outline: 3px solid #1dbca9;
+  outline-offset: 2px;
+}
+.settings-panel {
+  min-width: 0;
+}
+.account-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 20px;
+  align-items: stretch;
+}
+.account-page .account-card,
+.account-page .security-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  height: 100%;
+}
+.account-page .account-card .account-actions,
+.account-page .security-card .account-actions {
+  margin-top: auto;
+}
+@media (max-width: 900px) {
+  .account-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.settings-save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.settings-save-bar .help-text {
+  margin: 0;
 }
 .settings-card {
   display: grid;
@@ -2352,6 +2565,86 @@ input[type='checkbox']:disabled {
 }
 .settings-card > div {
   min-width: 0;
+}
+.account-intro,
+.account-avatar-row,
+.account-actions,
+.security-intro,
+.security-fields {
+  grid-column: 1/-1;
+}
+.account-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.account-avatar-preview {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 84px;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid #cfe3df;
+  border-radius: 50%;
+  background: #0d9c89;
+  color: #fff;
+  font-family: Manrope, sans-serif;
+  font-size: 26px;
+  font-weight: 800;
+}
+.account-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.account-avatar-copy {
+  flex: 1;
+  min-width: 0;
+}
+.account-avatar-copy b {
+  display: block;
+  color: #17364b;
+  font-size: 13px;
+}
+.account-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.account-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.account-fields > div {
+  min-width: 0;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.field-error {
+  margin-top: 6px;
+  color: #b74735;
+  font-size: 12px;
+  font-weight: 700;
+}
+.security-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+.security-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.security-fields > .field-error {
+  grid-column: 1/-1;
 }
 .settings-automation > div:nth-child(2) {
   grid-column: 1;
@@ -2407,27 +2700,38 @@ input[type='checkbox']:disabled {
   line-height: 1.45;
 }
 .settings-ai {
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  grid-template-columns: minmax(0, 1fr);
 }
-.settings-ai > div:nth-child(2) {
-  grid-column: 1;
-  grid-row: 2;
+.settings-ai .server-config {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
 }
-.settings-ai > div:nth-child(3) {
-  grid-column: 1;
-  grid-row: 3;
+.server-config-copy {
+  min-width: 0;
 }
-.settings-ai > div:nth-child(6) {
-  grid-column: 1;
-  grid-row: 4;
+.server-config-copy b {
+  display: block;
+  font-size: 14px;
 }
-.settings-ai > div:nth-child(4) {
-  grid-column: 2;
-  grid-row: 2 / span 2;
+.server-config-copy .help-text {
+  margin-top: 4px;
 }
-.settings-ai > div:nth-child(5) {
-  grid-column: 2;
-  grid-row: 4;
+.server-config-action {
+  flex: none;
+  margin-top: 0;
+}
+.ai-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.ai-settings-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  align-items: start;
 }
 .settings-ai textarea {
   resize: vertical;
@@ -2645,15 +2949,45 @@ input[type='checkbox']:disabled {
   }
 }
 @media (max-width: 600px) {
-  .settings-layout {
-    gap: 14px;
+  .settings-tabs {
+    gap: 4px;
+    padding: 4px;
+  }
+  .settings-tab {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .settings-save-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .settings-save-bar .btn {
+    align-self: flex-end;
   }
   .settings-card {
     gap: 19px;
     padding: 18px;
   }
-  .settings-ai > div:nth-child(3) {
+  .account-avatar-preview {
+    width: 72px;
+    height: 72px;
+    font-size: 22px;
+  }
+  .security-fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .account-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-settings-grid,
+  .ai-settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-ai .server-config {
+    flex-direction: column;
+  }
+  .server-config-action {
+    align-self: flex-end;
   }
   .settings-card > h2 {
     padding-bottom: 13px;
@@ -3572,6 +3906,17 @@ html[data-theme='dark'] .conversation-state-preview {
   background: #1b2f3d;
   border-color: #264050;
 }
+html[data-theme='dark'] .confirm-dialog .conversation-state-text {
+  color: #b9cbd4;
+}
+html[data-theme='dark'] .confirm-dialog-icon {
+  background: #3a2c16;
+  color: #fbbf24;
+}
+html[data-theme='dark'] .confirm-dialog-icon.danger {
+  background: #3a1f1e;
+  color: #fca5a5;
+}
 html[data-theme='dark'] .settings-automation > div:nth-child(2) label,
 html[data-theme='dark'] .settings-automation > div:nth-child(3) label,
 html[data-theme='dark'] .settings-automation > div:nth-child(4) label,
@@ -3654,6 +3999,51 @@ html[data-theme='dark'] .whatsapp-guidance--failed {
   background: #3a1f1e;
   color: #ff9b90;
 }
+html[data-theme='dark'] .whatsapp-info-grid {
+  border-color: #264050;
+}
+html[data-theme='dark'] .whatsapp-info-card,
+html[data-theme='dark'] .whatsapp-help-card {
+  background: #1b2f3d;
+  border-color: #264050;
+}
+html[data-theme='dark'] .whatsapp-info-card strong,
+html[data-theme='dark'] .whatsapp-info-value,
+html[data-theme='dark'] .whatsapp-help-card h3 {
+  color: #e6eef2;
+}
+html[data-theme='dark'] .whatsapp-info-card p,
+html[data-theme='dark'] .whatsapp-help-card ul {
+  color: #9fb3bd;
+}
+html[data-theme='dark'] .whatsapp-info-icon {
+  background: #123c38;
+  color: #7fe3d6;
+}
+html[data-theme='dark'] .whatsapp-help-card h3 svg {
+  color: #5eead4;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-online .whatsapp-info-icon {
+  background: #123c38;
+  color: #7fe3d6;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-online .whatsapp-info-value {
+  color: #7fe3d6;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-pending .whatsapp-info-icon {
+  background: #3a3216;
+  color: #facc15;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-pending .whatsapp-info-value {
+  color: #facc15;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-offline .whatsapp-info-icon {
+  background: #3a1f1e;
+  color: #f2a29a;
+}
+html[data-theme='dark'] .whatsapp-info-card.is-offline .whatsapp-info-value {
+  color: #f2a29a;
+}
 html[data-theme='dark'] .qr-visual .qr-placeholder {
   background: #0f1e2a;
   color: #9fb3bd;
@@ -3705,6 +4095,34 @@ html[data-theme='dark'] .dashboard-chart-day small {
 }
 html[data-theme='dark'] .settings-card > h2 {
   border-color: #264050;
+}
+html[data-theme='dark'] .account-avatar-copy b {
+  color: #e6eef2;
+}
+html[data-theme='dark'] .account-avatar-preview {
+  border-color: #2b4554;
+}
+html[data-theme='dark'] .field-error {
+  color: #ffb4a6;
+}
+html[data-theme='dark'] .settings-tabs {
+  background: #12222f;
+  border-color: #264050;
+}
+html[data-theme='dark'] .settings-tab {
+  color: #9fb3bd;
+}
+html[data-theme='dark'] .settings-tab svg {
+  color: #5eead4;
+}
+html[data-theme='dark'] .settings-tab:hover {
+  background: #1b2f3d;
+  color: #e6eef2;
+}
+html[data-theme='dark'] .settings-tab.active {
+  background: #123c38;
+  color: #e6fff9;
+  box-shadow: inset 0 0 0 1px #2dd4bf;
 }
 html[data-theme='dark'] .attendant-schedule-composer {
   background: #1b2f3d;

@@ -5,7 +5,6 @@ const {
   improvingFooter,
   footerImprovementError,
   testingOpenrouter,
-  error,
   busy,
   settings,
   testOpenrouter,
@@ -20,26 +19,27 @@ const {
       Inteligência artificial
     </h2>
     <div class="server-config" :class="settings.aiConfigured ? 'ready' : 'missing'">
-      <b>
-        {{
-          settings.aiConfigured
-            ? 'OpenRouter configurado no servidor'
-            : 'OpenRouter ainda não configurado'
-        }}
-      </b>
-      <p class="help-text">
-        A chave e os modelos de texto, imagem e transcrição ficam no arquivo .env do servidor. Eles
-        não são exibidos nem alterados no painel.
-      </p>
-      <p v-if="!settings.audioConfigured" class="help-text">
-        Transcrição de áudio indisponível até definir o modelo no servidor.
-      </p>
-      <p v-if="!settings.imageConfigured" class="help-text">
-        Leitura de imagens indisponível até definir OPENROUTER_IMAGE_MODEL no servidor.
-      </p>
+      <div class="server-config-copy">
+        <b>
+          {{
+            settings.aiConfigured
+              ? 'OpenRouter configurado no servidor'
+              : 'OpenRouter ainda não configurado'
+          }}
+        </b>
+        <p class="help-text">
+          A chave e os modelos de texto, imagem e transcrição ficam no arquivo .env do servidor.
+        </p>
+        <p v-if="!settings.audioConfigured" class="help-text">
+          Transcrição de áudio indisponível até definir o modelo no servidor.
+        </p>
+        <p v-if="!settings.imageConfigured" class="help-text">
+          Leitura de imagens indisponível até definir OPENROUTER_IMAGE_MODEL no servidor.
+        </p>
+      </div>
       <button
         v-if="settings.aiConfigured"
-        class="btn btn-soft mt-3"
+        class="btn btn-soft server-config-action"
         :disabled="testingOpenrouter || busy"
         :aria-busy="testingOpenrouter"
         @click="testOpenrouter"
@@ -49,7 +49,7 @@ const {
         {{ testingOpenrouter ? 'Testando…' : 'Testar configuração' }}
       </button>
     </div>
-    <div class="grid grid-cols-2 gap-3">
+    <div class="ai-settings-grid">
       <div>
         <label class="label">Mensagens anteriores (1–30)</label>
         <input
@@ -95,7 +95,51 @@ const {
         <p class="help-text">Use somente se o modelo configurado oferecer essa opção.</p>
       </div>
     </div>
-    <div>
+    <div class="ai-settings-row">
+      <div>
+        <div class="message-label-row footer-label-row">
+          <label class="label" for="automaticReplyFooter">Rodapé das mensagens automáticas</label>
+          <button
+            class="generate-message-button"
+            type="button"
+            aria-label="Melhorar rodapé com IA"
+            title="Melhorar com IA"
+            :disabled="improvingFooter || busy"
+            @click="improveFooter"
+          >
+            <RefreshCw v-if="improvingFooter" :size="16" class="spin" />
+            <Sparkles v-else :size="16" />
+          </button>
+        </div>
+        <textarea
+          id="automaticReplyFooter"
+          class="field"
+          rows="3"
+          v-model="settings.automaticReplyFooter"
+          maxlength="500"
+          placeholder="Digite o texto do rodapé"
+        ></textarea>
+        <p class="help-text">
+          A IA usa o texto acima e as Instruções adicionais para sugerir um rodapé. Revise e salve.
+          O rodapé aparece nas respostas da IA e nos avisos automáticos de encaminhamento e
+          inatividade.
+        </p>
+        <p v-if="footerImprovementError" class="message-generation-error" role="alert">
+          {{ footerImprovementError }}
+        </p>
+      </div>
+      <div>
+        <label class="label">Quando não houver resposta confiável</label>
+        <select class="field" v-model="settings.noAnswerAction">
+          <option value="CLARIFY_THEN_HANDOFF">Esclarecer uma vez e encaminhar</option>
+          <option value="HANDOFF">Encaminhar imediatamente</option>
+        </select>
+        <p class="help-text">
+          Define como a IA age quando não encontra informação suficiente na base.
+        </p>
+      </div>
+    </div>
+    <div class="ai-instructions">
       <label class="label" for="additionalInstructions">Instruções adicionais</label>
       <textarea
         id="additionalInstructions"
@@ -107,47 +151,6 @@ const {
         Oriente o tom e o contexto da loja. Ao salvar, este texto também atualiza um tópico
         automático na base de conhecimento; inclua apenas informações que podem ser usadas nas
         respostas aos clientes.
-      </p>
-    </div>
-    <div>
-      <div class="message-label-row footer-label-row">
-        <label class="label" for="automaticReplyFooter">Rodapé das mensagens automáticas</label>
-        <button
-          class="generate-message-button"
-          type="button"
-          aria-label="Melhorar rodapé com IA"
-          title="Melhorar com IA"
-          :disabled="improvingFooter || busy"
-          @click="improveFooter"
-        >
-          <RefreshCw v-if="improvingFooter" :size="16" class="spin" />
-          <Sparkles v-else :size="16" />
-        </button>
-      </div>
-      <textarea
-        id="automaticReplyFooter"
-        class="field"
-        rows="3"
-        v-model="settings.automaticReplyFooter"
-        maxlength="500"
-        placeholder="Digite o texto do rodapé"
-      ></textarea>
-      <p class="help-text">
-        A IA usa o texto acima e as Instruções adicionais para sugerir um rodapé. Revise e salve. O
-        rodapé aparece nas respostas da IA e nos avisos automáticos de encaminhamento e inatividade.
-      </p>
-      <p v-if="footerImprovementError" class="message-generation-error" role="alert">
-        {{ footerImprovementError }}
-      </p>
-    </div>
-    <div>
-      <label class="label">Quando não houver resposta confiável</label>
-      <select class="field" v-model="settings.noAnswerAction">
-        <option value="CLARIFY_THEN_HANDOFF">Esclarecer uma vez e encaminhar</option>
-        <option value="HANDOFF">Encaminhar imediatamente</option>
-      </select>
-      <p class="help-text">
-        Define como a IA age quando não encontra informação suficiente na base.
       </p>
     </div>
   </div>

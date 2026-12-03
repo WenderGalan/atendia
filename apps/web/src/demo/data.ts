@@ -104,6 +104,7 @@ export const DEMO_USER = {
   id: 'demo-atendia',
   name: 'Marina Alves',
   login: 'atendia.demo',
+  avatar: '',
 };
 
 const chatCamila = '5567981112222@c.us';
@@ -558,6 +559,7 @@ export const demoSession = {
   status: 'WORKING',
   connectedNumber: '5567988887777@c.us',
   reason: null as string | null,
+  lastConnectedAt: isoAgo(3 * DAY),
 };
 
 const hash = (key: string) => {

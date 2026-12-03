@@ -1,4 +1,4 @@
-export const pageIds = ['home', 'inbox', 'knowledge', 'settings'] as const;
+export const pageIds = ['home', 'inbox', 'knowledge', 'settings', 'account'] as const;
 
 export type Page = (typeof pageIds)[number];
 
@@ -18,6 +18,10 @@ export const pageMeta: Record<Page, { title: string; subtitle: string }> = {
   settings: {
     title: 'Configurações',
     subtitle: 'Controle a conexão e as regras da automação.',
+  },
+  account: {
+    title: 'Minha conta',
+    subtitle: 'Edite seus dados de acesso e a segurança da conta.',
   },
 };
 

@@ -27,7 +27,10 @@ export default defineConfig(({ mode }) => {
       ],
     },
     server: {
-      host: '0.0.0.0',
+      // '::' aceita IPv4 e IPv6. Com '0.0.0.0' o servidor só escuta IPv4 e,
+      // no macOS, `localhost` resolve primeiro para ::1 — alguns navegadores
+      // não fazem fallback e mostram "não foi possível conectar".
+      host: '::',
       strictPort: true,
       proxy: {
         '/api': {

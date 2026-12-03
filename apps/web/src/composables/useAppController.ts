@@ -189,7 +189,10 @@ export function useAppController() {
     cursor = ref<number | null>(0),
     msgCursor = ref<number | null>(0),
     settings = ref<any>(null),
+    accountSaving = ref(false),
+    passwordSaving = ref(false),
     session = ref<any>(null),
+    lastSessionCheckAt = ref<number | null>(null),
     qr = ref(''),
     pairingMode = ref<'qr' | 'code'>('qr'),
     pairingPhone = ref(''),
@@ -281,6 +284,38 @@ export function useAppController() {
   type StateAction = 'takeover' | 'close';
 
   const stateDialog = ref<{ action: StateAction; chatId: string; name: string } | null>(null);
+
+  type ConfirmOptions = {
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    danger?: boolean;
+  };
+
+  type ConfirmRequest = ConfirmOptions & { resolve: (confirmed: boolean) => void };
+
+  const confirmDialog = ref<ConfirmRequest | null>(null);
+
+  function askConfirm(options: ConfirmOptions) {
+    return new Promise<boolean>((resolve) => {
+      confirmDialog.value?.resolve(false);
+      confirmDialog.value = {
+        confirmLabel: 'Confirmar',
+        cancelLabel: 'Cancelar',
+        danger: false,
+        ...options,
+        resolve,
+      };
+    });
+  }
+
+  function answerConfirm(confirmed: boolean) {
+    const current = confirmDialog.value;
+    if (!current) return;
+    confirmDialog.value = null;
+    current.resolve(confirmed);
+  }
 
   const conversationModalOpen = ref(false),
     conversationSuggestions = ref<TopicSuggestion[]>([]),
@@ -1148,6 +1183,7 @@ export function useAppController() {
 
   async function loadSession() {
     session.value = await api('/whatsapp/session');
+    lastSessionCheckAt.value = Date.now();
     if (session.value.status === 'WORKING') {
       clearQr();
       pairingCode.value = '';
@@ -1356,6 +1392,41 @@ export function useAppController() {
       showToast('success', 'Configurações salvas');
       await loadSettings();
     });
+  }
+
+  async function saveAccount(profile: { name: string; login: string; avatar: string }) {
+    if (accountSaving.value) return false;
+    accountSaving.value = true;
+    error.value = '';
+    try {
+      me.value = await api('/account', { method: 'PUT', body: JSON.stringify(profile) });
+      showToast('success', 'Dados da conta atualizados.');
+      return true;
+    } catch (e) {
+      error.value = (e as Error).message;
+      return false;
+    } finally {
+      accountSaving.value = false;
+    }
+  }
+
+  async function changePassword(currentPassword: string, newPassword: string) {
+    if (passwordSaving.value) return false;
+    passwordSaving.value = true;
+    error.value = '';
+    try {
+      await api('/account/password', {
+        method: 'PUT',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      showToast('success', 'Senha alterada. Outros dispositivos precisarão entrar novamente.');
+      return true;
+    } catch (e) {
+      error.value = (e as Error).message;
+      return false;
+    } finally {
+      passwordSaving.value = false;
+    }
   }
 
   async function testOpenrouter() {
@@ -1590,7 +1661,13 @@ export function useAppController() {
   }
 
   async function deleteTopic(t: any) {
-    if (!confirm('Excluir este tópico?')) return;
+    const confirmed = await askConfirm({
+      title: 'Excluir tópico',
+      message: `Excluir o tópico “${t.title}”? Essa ação não pode ser desfeita.`,
+      confirmLabel: 'Excluir tópico',
+      danger: true,
+    });
+    if (!confirmed) return;
     await act(async () => {
       await api(`/knowledge/${t._id}`, { method: 'DELETE' });
       await loadTopics();
@@ -1666,6 +1743,15 @@ export function useAppController() {
         conversationLoading.value = false;
       }
     }
+  }
+
+  function removeSuggestion(item: TopicSuggestion) {
+    const before = conversationSuggestions.value.length;
+    conversationSuggestions.value = conversationSuggestions.value.filter(
+      (suggestion) => suggestion !== item,
+    );
+    if (conversationSuggestions.value.length < before)
+      showToast('info', 'Sugestão removida da lista.');
   }
 
   function reviewSuggestion(item: TopicSuggestion) {
@@ -1922,7 +2008,10 @@ export function useAppController() {
     cursor,
     msgCursor,
     settings,
+    accountSaving,
+    passwordSaving,
     session,
+    lastSessionCheckAt,
     qr,
     pairingMode,
     pairingPhone,
@@ -2010,6 +2099,8 @@ export function useAppController() {
     clearSimulation,
     changeState,
     stateDialog,
+    confirmDialog,
+    answerConfirm,
     requestStateChange,
     closeStateDialog,
     confirmStateChange,
@@ -2024,6 +2115,8 @@ export function useAppController() {
     addAttendantInterval,
     generateAttendantSchedule,
     saveSettings,
+    saveAccount,
+    changePassword,
     testOpenrouter,
     generateMessage,
     improveFooter,
@@ -2039,6 +2132,7 @@ export function useAppController() {
     openConversationModal,
     closeConversationModal,
     analyzeConversations,
+    removeSuggestion,
     reviewSuggestion,
     cancelTopic,
     sortedMessages,

@@ -61,6 +61,7 @@ const state = {
     status: string;
     connectedNumber: string | null;
     reason: string | null;
+    lastConnectedAt: string | null;
   },
   settings: clone(initialSettings),
   chats: clone(initialChats) as DemoChat[],
@@ -227,6 +228,40 @@ const routes: Route[] = [
   { method: 'POST', path: /^\/auth\/logout$/, handler: () => ({ ok: true }) },
   { method: 'GET', path: /^\/auth\/me$/, handler: () => ({ ...state.user }) },
 
+  // Conta
+  {
+    method: 'PUT',
+    path: /^\/account$/,
+    handler: ({ body }) => {
+      const name = String(body.name || '').trim(),
+        login = String(body.login || '')
+          .trim()
+          .toLowerCase(),
+        avatar = typeof body.avatar === 'string' ? body.avatar : '';
+      if (name.length < 2) return fail('Informe seu nome.', 400);
+      if (!/^[a-z0-9._-]{3,40}$/.test(login))
+        return fail('Use de 3 a 40 letras, números, ponto, hífen ou sublinhado no usuário.', 400);
+      if (avatar && !/^data:image\/(?:png|jpeg|webp);base64,/.test(avatar))
+        return fail('Envie uma imagem PNG, JPEG ou WebP.', 400);
+      Object.assign(state.user, { name, login, avatar });
+      return { ...state.user };
+    },
+  },
+  {
+    method: 'PUT',
+    path: /^\/account\/password$/,
+    handler: ({ body }) => {
+      const currentPassword = String(body.currentPassword || ''),
+        newPassword = String(body.newPassword || '');
+      if (!currentPassword) return fail('Informe a senha atual.', 400);
+      if (newPassword.length < 6)
+        return fail('A nova senha precisa ter pelo menos 6 caracteres.', 400);
+      if (newPassword === currentPassword)
+        return fail('A nova senha precisa ser diferente da atual.', 400);
+      return { ok: true };
+    },
+  },
+
   // Indicadores
   {
     method: 'GET',
@@ -374,7 +409,12 @@ const routes: Route[] = [
     method: 'POST',
     path: /^\/whatsapp\/disconnect$/,
     handler: () => {
-      state.session = { status: 'STOPPED', connectedNumber: null, reason: null };
+      state.session = {
+        status: 'STOPPED',
+        connectedNumber: null,
+        reason: null,
+        lastConnectedAt: state.session.lastConnectedAt,
+      };
       return { ok: true };
     },
   },

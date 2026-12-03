@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import {
   MessageCircle,
   RefreshCw,
@@ -7,12 +8,18 @@ import {
   CheckCircle2,
   TriangleAlert,
   LoaderCircle,
+  Clock3,
+  History,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 const {
   error,
   busy,
   session,
+  lastSessionCheckAt,
   qr,
   pairingMode,
   pairingPhone,
@@ -34,6 +41,45 @@ const {
   choosePairingMode,
   disconnectWhatsapp,
 } = useAppContext();
+
+const serverState = computed(() => {
+  if (!online.value || session.value?.status === 'UNAVAILABLE')
+    return {
+      label: 'Sem conexão',
+      hint: 'Verifique sua rede ou se a API está ativa.',
+      tone: 'offline',
+    };
+  if (!session.value)
+    return {
+      label: 'Verificando',
+      hint: 'Consultando o servidor do painel.',
+      tone: 'pending',
+    };
+  return { label: 'Online', hint: 'Painel e API acessíveis.', tone: 'online' };
+});
+
+const lastCheckLabel = computed(() =>
+  lastSessionCheckAt.value
+    ? new Date(lastSessionCheckAt.value).toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : 'Aguardando',
+);
+
+const lastConnectedLabel = computed(() => {
+  const value = session.value?.lastConnectedAt;
+  if (!value) return 'Sem registro';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Sem registro';
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+});
 </script>
 
 <template>
@@ -256,6 +302,59 @@ const {
           </button>
         </div>
       </div>
+    </div>
+    <div class="whatsapp-info-grid">
+      <article class="whatsapp-info-card" :class="'is-' + serverState.tone">
+        <span class="whatsapp-info-icon">
+          <WifiOff v-if="serverState.tone === 'offline'" :size="18" aria-hidden="true" />
+          <Wifi v-else :size="18" aria-hidden="true" />
+        </span>
+        <div>
+          <strong>Servidor do painel</strong>
+          <span class="whatsapp-info-value">{{ serverState.label }}</span>
+          <p>{{ serverState.hint }}</p>
+        </div>
+      </article>
+      <article class="whatsapp-info-card">
+        <span class="whatsapp-info-icon"><Clock3 :size="18" aria-hidden="true" /></span>
+        <div>
+          <strong>Última verificação</strong>
+          <span class="whatsapp-info-value">{{ lastCheckLabel }}</span>
+          <p>Atualizada automaticamente a cada 15 segundos.</p>
+        </div>
+      </article>
+      <article class="whatsapp-info-card">
+        <span class="whatsapp-info-icon"><History :size="18" aria-hidden="true" /></span>
+        <div>
+          <strong>Última confirmação</strong>
+          <span class="whatsapp-info-value">{{ lastConnectedLabel }}</span>
+          <p>Quando o WhatsApp foi visto conectado pela última vez.</p>
+        </div>
+      </article>
+    </div>
+    <div class="whatsapp-help-grid">
+      <article class="whatsapp-help-card">
+        <h3>
+          <ShieldCheck :size="18" aria-hidden="true" />
+          Conexão segura
+        </h3>
+        <ul>
+          <li>O WhatsApp continua funcionando no seu celular.</li>
+          <li>Não compartilhe o QR Code nem o código de pareamento.</li>
+          <li>Desconecte se o aparelho for trocado ou perdido.</li>
+        </ul>
+      </article>
+      <article class="whatsapp-help-card">
+        <h3>
+          <WifiOff :size="18" aria-hidden="true" />
+          Se a conexão cair
+        </h3>
+        <ul>
+          <li>Confirme se o celular está com internet.</li>
+          <li>Verifique “Aparelhos conectados” no WhatsApp.</li>
+          <li>Use “Verificar conexão”; se precisar, desconecte e conecte de novo.</li>
+        </ul>
+      </article>
     </div>
   </div>
 </template>
