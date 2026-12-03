@@ -249,6 +249,23 @@ export const PushSubscription = mongoose.model(
   pushSubscriptionSchema,
   'push_subscriptions',
 );
+const notificationSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    kind: { type: String, default: 'handoff' },
+    title: { type: String, required: true },
+    body: { type: String, default: '' },
+    chatId: { type: String, default: '' },
+    readAt: { type: Date, default: null },
+  },
+  opts,
+);
+notificationSchema.index({ userId: 1, createdAt: -1 });
+export const UserNotification = mongoose.model(
+  'UserNotification',
+  notificationSchema,
+  'notifications',
+);
 export const userSettings = async (userId: string) =>
   Settings.findOneAndUpdate({ userId }, { $setOnInsert: { userId } }, { upsert: true, new: true });
 export async function migrateLegacyCommands() {

@@ -220,7 +220,11 @@ export function useAppController() {
     pushError = ref(''),
     notificationSupportReason = ref<'ok' | 'insecure' | 'ios-browser' | 'unsupported'>(
       'unsupported',
-    );
+    ),
+    notifications = ref<any[]>([]),
+    unreadNotifications = ref(0),
+    notificationsOpen = ref(false),
+    notificationsLoading = ref(false);
 
   function isIosDevice() {
     return (
@@ -513,20 +517,88 @@ export function useAppController() {
     ]);
   }
 
+  function applyNotificationState(state: any) {
+    pushServerEnabled.value = !!state.enabled;
+    notifications.value = state.items || [];
+    unreadNotifications.value = Number(state.unreadCount) || 0;
+  }
+
   async function loadNotificationState() {
     notificationSupportReason.value = notificationSupport();
     notificationsSupported.value = notificationSupportReason.value === 'ok';
-    if (!notificationsSupported.value) return;
-    pushPermission.value = Notification.permission;
     try {
       const state = await api('/notifications');
-      pushServerEnabled.value = !!state.enabled;
+      applyNotificationState(state);
+      if (!notificationsSupported.value) return;
+      pushPermission.value = Notification.permission;
       const registration = await navigator.serviceWorker.getRegistration();
       const subscription = registration ? await registration.pushManager.getSubscription() : null;
       pushSubscribed.value = !!subscription;
     } catch (e) {
       pushError.value = (e as Error).message;
     }
+  }
+
+  async function loadNotifications() {
+    notificationsLoading.value = true;
+    try {
+      applyNotificationState(await api('/notifications'));
+    } catch (e) {
+      error.value = (e as Error).message;
+    } finally {
+      notificationsLoading.value = false;
+    }
+  }
+
+  function toggleNotifications() {
+    notificationsOpen.value = !notificationsOpen.value;
+    if (notificationsOpen.value) void loadNotifications();
+  }
+
+  function closeNotifications() {
+    notificationsOpen.value = false;
+  }
+
+  async function markNotificationRead(item: any) {
+    if (!item || item.readAt) return;
+    item.readAt = new Date().toISOString();
+    unreadNotifications.value = Math.max(0, unreadNotifications.value - 1);
+    try {
+      await api(`/notifications/${encodeURIComponent(item.id)}/read`, { method: 'POST' });
+    } catch (e) {
+      error.value = (e as Error).message;
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    if (!unreadNotifications.value) return;
+    try {
+      await api('/notifications/read-all', { method: 'POST' });
+      const now = new Date().toISOString();
+      notifications.value = notifications.value.map((item) => ({
+        ...item,
+        readAt: item.readAt || now,
+      }));
+      unreadNotifications.value = 0;
+    } catch (e) {
+      error.value = (e as Error).message;
+    }
+  }
+
+  async function clearNotifications() {
+    try {
+      await api('/notifications', { method: 'DELETE' });
+      notifications.value = [];
+      unreadNotifications.value = 0;
+    } catch (e) {
+      error.value = (e as Error).message;
+    }
+  }
+
+  async function openNotification(item: any) {
+    await markNotificationRead(item);
+    notificationsOpen.value = false;
+    if (item?.chatId) await openChatById(item.chatId);
   }
 
   async function enableNotifications() {
@@ -600,9 +672,17 @@ export function useAppController() {
     try {
       const result = await api('/notifications/test', { method: 'POST' });
       if (result.skipped) pushError.value = 'O servidor ainda não tem as chaves de notificação.';
-      else if (!result.sent)
-        pushError.value = 'Nenhum dispositivo inscrito recebeu a notificação. Ative novamente.';
-      else showToast('success', 'Notificação de teste enviada.');
+      else if (result.sent) showToast('success', 'Notificação de teste enviada.');
+      else if (result.removed)
+        pushError.value =
+          'A inscrição deste dispositivo expirou ou usa uma chave antiga. Ative as notificações novamente.';
+      else if (result.failed)
+        pushError.value = `Falha ao entregar no serviço de push${
+          result.errors?.length ? ` (código ${result.errors.join(', ')})` : ''
+        }. Verifique as chaves VAPID no servidor.`;
+      else
+        pushError.value =
+          'Nenhum dispositivo inscrito para esta conta. Ative as notificações novamente.';
     } catch (e) {
       pushError.value = (e as Error).message;
     } finally {
@@ -1576,6 +1656,23 @@ export function useAppController() {
         void loadChats().catch(() => {});
         return;
       }
+      if (msg.event === 'notification.created') {
+        const raw = msg.data || {};
+        const item = {
+          id: String(raw._id || raw.id || ''),
+          kind: raw.kind || 'handoff',
+          title: raw.title || 'Atendimento solicitado',
+          body: raw.body || '',
+          chatId: raw.chatId || '',
+          readAt: raw.readAt || null,
+          createdAt: raw.createdAt || new Date().toISOString(),
+        };
+        if (item.id && !notifications.value.some((entry) => entry.id === item.id)) {
+          notifications.value = [item, ...notifications.value].slice(0, 30);
+          unreadNotifications.value++;
+        }
+        return;
+      }
       if (
         ['conversation.updated', 'conversation.new-message', 'handoff.requested'].includes(
           msg.event,
@@ -1812,6 +1909,17 @@ export function useAppController() {
     pushTesting,
     pushError,
     notificationSupportReason,
+    notifications,
+    unreadNotifications,
+    notificationsOpen,
+    notificationsLoading,
+    loadNotifications,
+    toggleNotifications,
+    closeNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
+    openNotification,
     enableNotifications,
     disableNotifications,
     sendTestNotification,

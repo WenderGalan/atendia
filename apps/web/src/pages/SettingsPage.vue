@@ -5,7 +5,6 @@ import WhatsappPanel from '@/components/settings/WhatsappPanel.vue';
 import AutomationPanel from '@/components/settings/AutomationPanel.vue';
 import AiSettingsPanel from '@/components/settings/AiSettingsPanel.vue';
 import HumanSettingsPanel from '@/components/settings/HumanSettingsPanel.vue';
-import NotificationsPanel from '@/components/settings/NotificationsPanel.vue';
 const { busy, settings, saveSettings } = useAppContext();
 </script>
 
@@ -19,7 +18,6 @@ const { busy, settings, saveSettings } = useAppContext();
         <AutomationPanel />
         <AiSettingsPanel />
         <HumanSettingsPanel />
-        <NotificationsPanel />
       </div>
       <div class="flex justify-end mt-6">
         <button class="btn" :disabled="busy" :aria-busy="busy" @click="saveSettings">

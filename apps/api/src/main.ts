@@ -20,6 +20,7 @@ import {
   KnowledgeTopic,
   KnowledgeCategory,
   PushSubscription,
+  UserNotification,
   userSettings,
   userSession,
   migrateLegacyCommands,
@@ -413,10 +414,64 @@ app.post(
 );
 app.get(
   '/api/notifications',
-  schema('Status das notificações push', 'Notifications'),
+  schema('Status e últimas notificações', 'Notifications'),
   async (req) => {
-    const subscriptions = await PushSubscription.countDocuments({ userId: id(req) });
-    return { enabled: pushConfigured(), publicKey: pushPublicKey(), subscriptions };
+    const userId = id(req);
+    const [subscriptions, items, unreadCount] = await Promise.all([
+      PushSubscription.countDocuments({ userId }),
+      UserNotification.find({ userId })
+        .select('kind title body chatId readAt createdAt')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean(),
+      UserNotification.countDocuments({ userId, readAt: null }),
+    ]);
+    return {
+      enabled: pushConfigured(),
+      publicKey: pushPublicKey(),
+      subscriptions,
+      unreadCount,
+      items: items.map((item: any) => ({
+        id: String(item._id),
+        kind: item.kind,
+        title: item.title,
+        body: item.body,
+        chatId: item.chatId,
+        readAt: item.readAt,
+        createdAt: item.createdAt,
+      })),
+    };
+  },
+);
+app.post(
+  '/api/notifications/read-all',
+  schema('Marcar todas as notificações como lidas', 'Notifications'),
+  async (req) => {
+    await UserNotification.updateMany(
+      { userId: id(req), readAt: null },
+      { $set: { readAt: new Date() } },
+    );
+    return { ok: true };
+  },
+);
+app.post(
+  '/api/notifications/:id/read',
+  schema('Marcar notificação como lida', 'Notifications'),
+  async (req) => {
+    const notificationId = z.object({ id: z.string().min(1) }).parse(req.params).id;
+    await UserNotification.updateOne(
+      { _id: notificationId, userId: id(req) },
+      { $set: { readAt: new Date() } },
+    );
+    return { ok: true };
+  },
+);
+app.delete(
+  '/api/notifications',
+  schema('Limpar central de notificações', 'Notifications'),
+  async (req) => {
+    await UserNotification.deleteMany({ userId: id(req) });
+    return { ok: true };
   },
 );
 app.post(
@@ -454,12 +509,17 @@ app.post(
     config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
   },
   async (req) =>
-    sendNotificationToUser(id(req), {
-      title: 'Teste AtendIA',
-      body: 'As notificações push estão funcionando neste dispositivo.',
-      url: '/#inbox',
-      tag: 'atendia-test',
-    }),
+    sendNotificationToUser(
+      id(req),
+      {
+        title: 'Teste AtendIA',
+        body: 'As notificações push estão funcionando neste dispositivo.',
+        url: '/#inbox',
+        tag: 'atendia-test',
+      },
+      (error, status) =>
+        req.log.warn({ err: error, status, userId: id(req) }, 'Push notification delivery failed'),
+    ),
 );
 app.get('/api/whatsapp/session', schema('Sessão WhatsApp', 'WhatsApp'), async (req) => {
   const s = await userSession(id(req));

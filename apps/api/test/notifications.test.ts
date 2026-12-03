@@ -9,6 +9,7 @@ vi.mock('../src/config.js', () => ({
 }));
 vi.mock('../src/models.js', () => ({
   PushSubscription: { find: vi.fn(), deleteOne: vi.fn() },
+  UserNotification: { create: vi.fn() },
 }));
 
 import { handoffNotification, pushConfigured, pushPublicKey } from '../src/notifications.js';

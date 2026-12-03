@@ -9,7 +9,11 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { recordAnalyticsEvent, type AnalyticsKind } from './analytics.js';
 import { createTypingPresence } from './typingPresence.js';
-import { handoffNotification, sendNotificationToUser } from './notifications.js';
+import {
+  createNotification,
+  handoffNotification,
+  sendNotificationToUser,
+} from './notifications.js';
 let app: FastifyInstance;
 const typing = createTypingPresence(waha.setTyping, (error) =>
   app?.log.warn({ err: error }, 'WhatsApp typing presence could not be updated'),
@@ -646,9 +650,14 @@ async function handoff(c: any, reason: string, settings: any, receivedAt = new D
     await releaseLease(c._id);
   }
   emit(String(c.userId), 'handoff.requested', updated);
-  void sendNotificationToUser(
-    String(c.userId),
-    handoffNotification(c.chatId, updated.handoffReason),
+  const push = handoffNotification(c.chatId, updated.handoffReason);
+  const notification = await createNotification(String(c.userId), push);
+  emit(String(c.userId), 'notification.created', notification);
+  void sendNotificationToUser(String(c.userId), push, (error, status) =>
+    app?.log.warn(
+      { err: error, status, userId: String(c.userId) },
+      'Push notification delivery failed',
+    ),
   ).catch((error) =>
     app?.log.warn({ err: error, userId: String(c.userId) }, 'Push notification could not be sent'),
   );
@@ -669,9 +678,14 @@ async function markFailedJobHandoff(job: any, reason: string) {
       'handoff',
       `handoff:${updated.metricsCycleId || updated._id}`,
     );
-    void sendNotificationToUser(
-      String(job.userId),
-      handoffNotification(updated.chatId, updated.handoffReason),
+    const push = handoffNotification(updated.chatId, updated.handoffReason);
+    const notification = await createNotification(String(job.userId), push);
+    emit(String(job.userId), 'notification.created', notification);
+    void sendNotificationToUser(String(job.userId), push, (error, status) =>
+      app?.log.warn(
+        { err: error, status, userId: String(job.userId) },
+        'Push notification delivery failed',
+      ),
     ).catch((error) =>
       app?.log.warn(
         { err: error, userId: String(job.userId) },

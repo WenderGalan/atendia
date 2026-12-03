@@ -24,6 +24,8 @@ import CategoriesPage from '@/pages/CategoriesPage.vue';
 import SettingsPage from '@/pages/SettingsPage.vue';
 import LoginPage from '@/pages/LoginPage.vue';
 import InstallPrompt from '@/components/InstallPrompt.vue';
+import NotificationBell from '@/components/NotificationBell.vue';
+import NotificationDrawer from '@/components/NotificationDrawer.vue';
 
 const context = useAppController();
 provide(appContextKey, context);
@@ -107,6 +109,7 @@ const {
         </button>
       </div>
     </TransitionGroup>
+    <NotificationDrawer />
     <div v-if="menuOpen" class="mobile-scrim" @click="menuOpen = false"></div>
     <aside
       class="desktop-side w-60 shrink-0 p-5 flex flex-col text-white"
@@ -205,6 +208,9 @@ const {
       </div>
     </aside>
     <main class="flex-1 min-w-0 flex flex-col">
+      <div class="desktop-toolbar">
+        <NotificationBell />
+      </div>
       <header class="mobile-header">
         <button
           class="icon-button"
@@ -226,7 +232,7 @@ const {
             <span>IA</span>
           </b>
         </button>
-        <div class="w-10"></div>
+        <NotificationBell />
       </header>
       <div v-if="!online" class="offline-banner" role="status">
         Sem conexão. O painel precisa alcançar o servidor para atualizar as conversas.
