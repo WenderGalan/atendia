@@ -1,6 +1,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { isPage, type Page } from '@/config/pages';
 import { useDictation } from '@/composables/useDictation';
+import { DEMO_MODE } from '@/demo/flag';
 import {
   attendantDayNames,
   orderedAttendantDays,
@@ -1703,6 +1704,8 @@ export function useAppController() {
   }
 
   function connectWs() {
+    // O modo demonstração não tem servidor WebSocket: os dados vêm do mock local.
+    if (DEMO_MODE) return;
     ws?.close();
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onmessage = (e) => {

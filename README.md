@@ -96,6 +96,18 @@ O frontend é responsivo e tem menu lateral por botão no celular. O build inclu
 
 Para servir frontend e API pela mesma origem local, execute `npm run build` e depois `WEB_ORIGIN=http://127.0.0.1:8787 NODE_ENV=production npm run start -w @atendia/api`. A API serve `apps/web/dist`. Para acesso por outros dispositivos, configure `API_HOST=0.0.0.0` e `WEB_ORIGIN=https://seu-dominio` no `.env`, reinicie a API e publique somente a porta da aplicação por um proxy HTTPS confiável. O proxy deve encaminhar também `/ws` com upgrade WebSocket; mantenha MongoDB e WAHA em loopback. Teste local em `127.0.0.1` funciona sem HTTPS, mas a instalação do PWA no celular exige uma origem segura. O QR Code do WhatsApp precisa ser lido com o celular a partir de outra tela.
 
+## Vitrine estática (modo demonstração)
+
+Para publicar uma demonstração clicável do painel sem servidor — por exemplo no Vercel, como vitrine do repositório — use o build de demonstração. Ele troca a API real por um mock local com dados fictícios em memória, sem MongoDB, WAHA ou OpenRouter:
+
+```sh
+VITE_DEMO=true npm run build -w @atendia/web
+```
+
+O resultado fica em `apps/web/dist` e pode ser servido por qualquer hospedagem estática. No Vercel, use a raiz do repositório como Root Directory, `npm ci` como Install Command, `npm run build -w @atendia/web` como Build Command, `apps/web/dist` como Output Directory e defina a variável `VITE_DEMO=true` para Production e Preview. Não configure `OPENROUTER_API_KEY`, `WAHA_API_KEY`, `COOKIE_SECRET` ou chaves VAPID nesse projeto: a demonstração não usa nenhuma delas.
+
+No modo demonstração o login aceita qualquer usuário e senha e a interface avisa que os dados são fictícios. Tudo roda no navegador: nenhuma mensagem é enviada ao WhatsApp, o estado volta ao início ao recarregar e não há WebSocket, então as conversas se atualizam por requisições REST. Sem `VITE_DEMO`, o build normal continua apontando para a API real e não inclui o mock.
+
 ## Produção com Docker Compose (Oracle Cloud)
 
 O projeto já usa Vue/Vite e a API Fastify serve o build do painel. Portanto, não precisa de Next.js nem de um proxy para separar web e API: a porta publicada atende `/`, `/api` e `/ws` no mesmo IP. MongoDB e WAHA se comunicam com a API pelos nomes `mongo`, `waha` e `api` na rede privada do Compose, sem passar pelo IP público.

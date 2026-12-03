@@ -9,6 +9,7 @@ AtendIA é uma central de atendimento via WhatsApp. Monorepo com npm workspaces:
 - `apps/api`: Fastify + TypeScript + Mongoose, integração com WAHA e OpenRouter.
 - `apps/web`: Vue 3 + Vite + Tailwind, PWA instalável.
 - `apps/web/public/sw.js`: service worker (cache, push e clique em notificação).
+- `apps/web/src/demo`: mock da API usado apenas no build de demonstração (`VITE_DEMO=true`).
 - `scripts`: smoke tests de integração.
 - `docs`: documentação de produção e status.
 
@@ -32,6 +33,24 @@ npm run lint:fix
 ```
 
 Não troque npm por pnpm/yarn. Não crie scripts paralelos sem necessidade.
+
+## Modo demonstração (vitrine)
+
+O build de vitrine (Vercel, GitHub Pages) roda sem API real: com `VITE_DEMO=true` o frontend usa um mock local em `apps/web/src/demo/`, onde `api.ts` responde `/api/*` e `data.ts` guarda os dados fictícios. Em qualquer outro build o import `@/demo/api` é trocado por `src/demo/disabled.ts` (alias em `vite.config.ts`) e o mock fica fora do bundle.
+
+**Sempre que a estrutura do frontend ou da API mudar, corrija o mock no mesmo trabalho.** Atualize `apps/web/src/demo/api.ts` e `data.ts` quando houver:
+
+- rota nova, ou campo novo/renomeado consumido pelo painel (`useAppController.ts`, `HomePage.vue` e componentes);
+- mudança em conversas, mensagens, estado do atendimento (IA/aguardando/humano), sessão do WhatsApp ou indicadores da tela Início;
+- mudança em configurações, base de conhecimento, categorias, notificações ou simulação;
+- mudança no formato de erro, status HTTP ou paginação por `cursor`.
+
+Regras do mock:
+
+- Responder no mesmo formato da API Fastify, incluindo `{ error }` com o status correto e listas com `nextCursor`.
+- O modo demo não tem WebSocket: `connectWs` é ignorado. Se um fluxo passar a depender de evento em tempo real, ajuste a tela para funcionar com recarregamentos REST.
+- Nunca copie nomes, telefones, conversas, e-mails ou chaves reais para as fixtures; os textos seguem português do Brasil.
+- Valide os dois builds antes de finalizar: `VITE_DEMO=true npm run build -w @atendia/web` (vitrine com mock) e `npm run build -w @atendia/web` (produção, sem dados de demonstração).
 
 ## Regras de interface
 

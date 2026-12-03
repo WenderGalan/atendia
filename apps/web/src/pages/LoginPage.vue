@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { LogIn, UserRound, Eye, EyeOff, LockKeyhole, LoaderCircle } from 'lucide-vue-next';
+import { LogIn, UserRound, Eye, EyeOff, LockKeyhole, LoaderCircle, Info } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
+import { DEMO_MODE } from '@/demo/flag';
 const { login, password, showPassword, error, busy, signIn } = useAppContext();
 </script>
 
@@ -28,6 +29,13 @@ const { login, password, showPassword, error, busy, signIn } = useAppContext();
         <div class="login-heading">
           <h1>Bem-vindo de volta</h1>
           <p>Entre para acompanhar suas conversas.</p>
+        </div>
+        <div v-if="DEMO_MODE" class="demo-note" role="note">
+          <Info :size="18" aria-hidden="true" />
+          <p>
+            <b>Modo demonstração.</b>
+            Os dados são fictícios. Entre com qualquer usuário e senha para explorar o painel.
+          </p>
         </div>
         <form @submit.prevent="signIn" class="login-form">
           <div class="login-field">

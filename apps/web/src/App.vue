@@ -17,6 +17,7 @@ import {
 import { provide } from 'vue';
 import { useAppController } from '@/composables/useAppController';
 import { appContextKey } from '@/composables/appContext';
+import { DEMO_MODE } from '@/demo/flag';
 import { pageMeta } from '@/config/pages';
 import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
@@ -185,6 +186,10 @@ const {
           <span class="sidebar-account-copy">
             <span class="sidebar-account-name">{{ me.name }}</span>
             <span class="sidebar-account-login">{{ me.login }}</span>
+            <span v-if="DEMO_MODE" class="demo-badge">
+              <Info :size="12" aria-hidden="true" />
+              Demonstração
+            </span>
             <span
               class="sidebar-whatsapp-status"
               :class="'is-' + whatsappState"
@@ -242,6 +247,7 @@ const {
       <div v-if="!online" class="offline-banner" role="status">
         Sem conexão. O painel precisa alcançar o servidor para atualizar as conversas.
       </div>
+      <div v-if="DEMO_MODE" class="demo-banner" role="note">Demonstração com dados fictícios</div>
       <HomePage v-if="page === 'home'" @navigate="setPage" />
       <InboxPage v-else-if="page === 'inbox'" />
       <KnowledgePage v-else-if="page === 'knowledge'" />
