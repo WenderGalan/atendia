@@ -30,6 +30,8 @@ import {
   cleanCategoryName,
   ensureCategories,
   migrateCategories,
+  migrateTopicCategories,
+  renameTopicCategory,
 } from './categories.js';
 import { sessionToken, verifySession, tokenHash, safeEqual } from './security.js';
 import { waha, privateChat } from './waha.js';
@@ -173,23 +175,38 @@ app.setErrorHandler((error, req, reply) => {
 const id = (req: any) => String(req.userId);
 const params = (req: any) => z.object({ id: z.string().min(1) }).parse(req.params).id;
 const bodyText = z.object({ text: z.string().trim().min(1).max(3000) });
+const categoryNameInput = z.string().transform(cleanCategoryName).pipe(z.string().min(1).max(80));
 const topicInput = z.object({
   title: z.string().trim().min(1).max(120),
-  category: z.string().max(80).default(''),
+  categories: z.array(categoryNameInput).max(8).default([]),
   alternativeQuestions: z.array(z.string().max(300)).max(20).default([]),
   keywords: z.array(z.string().max(80)).max(30).default([]),
   answer: z.string().trim().min(1).max(6000),
   enabled: z.boolean().default(true),
 });
 const categoryInput = z.object({
-  name: z.string().transform(cleanCategoryName).pipe(z.string().min(1).max(80)),
+  name: categoryNameInput,
   enabled: z.boolean().optional(),
 });
-async function validCategory(userId: string, name: string) {
+async function validCategories(userId: string, names: string[]) {
+  if (!names.length) return [];
   await ensureCategories(userId);
-  const category = await KnowledgeCategory.findOne({ userId, normalizedName: categoryKey(name) });
-  if (!category) throw new Error('Categoria não cadastrada');
-  return category.name;
+  const categories = await KnowledgeCategory.find({
+    userId,
+    normalizedName: { $in: names.map(categoryKey) },
+  });
+  const canonical = new Map(categories.map((category) => [category.normalizedName, category.name]));
+  const selected: string[] = [];
+  const seen = new Set<string>();
+  for (const name of names) {
+    const key = categoryKey(name),
+      category = canonical.get(key);
+    if (!category) throw new Error(`Categoria não cadastrada: ${name}`);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(category);
+  }
+  return selected;
 }
 const settingsInput = z
   .object({
@@ -772,10 +789,10 @@ app.get('/api/knowledge', schema('Listar tópicos', 'Knowledge'), async (req) =>
     })
     .parse(req.query);
   const filter: any = { userId: id(req) };
-  if (q.category) filter.category = q.category;
+  if (q.category) filter.categories = q.category;
   if (q.enabled) filter.enabled = q.enabled === 'true';
   if (q.search)
-    filter.$or = ['title', 'answer', 'category', 'alternativeQuestions', 'keywords'].map(
+    filter.$or = ['title', 'answer', 'categories', 'alternativeQuestions', 'keywords'].map(
       (field) => ({
         [field]: { $regex: q.search?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
       }),
@@ -784,12 +801,13 @@ app.get('/api/knowledge', schema('Listar tópicos', 'Knowledge'), async (req) =>
 });
 app.post('/api/knowledge', schema('Criar tópico', 'Knowledge'), async (req) => {
   const data = topicInput.parse(req.body);
-  data.category = await validCategory(id(req), data.category);
+  data.categories = await validCategories(id(req), data.categories);
   return KnowledgeTopic.create({ ...data, userId: id(req) });
 });
 app.patch('/api/knowledge/:id', schema('Editar tópico', 'Knowledge'), async (req) => {
   const data = topicInput.partial().parse(req.body);
-  if (data.category !== undefined) data.category = await validCategory(id(req), data.category);
+  if (data.categories !== undefined)
+    data.categories = await validCategories(id(req), data.categories);
   const t = await KnowledgeTopic.findOneAndUpdate(
     { _id: params(req), userId: id(req), source: { $ne: additionalInstructionsSource } },
     { $set: data },
@@ -873,11 +891,7 @@ app.patch('/api/categories/:id', schema('Editar categoria', 'Categories'), async
     throw error;
   }
   try {
-    if (name !== oldName)
-      await KnowledgeTopic.updateMany(
-        { userId: id(req), category: oldName },
-        { $set: { category: name } },
-      );
+    if (name !== oldName) await renameTopicCategory(id(req), oldName, name);
   } catch (error) {
     await KnowledgeCategory.updateOne(
       { _id: category._id, name },
@@ -899,7 +913,7 @@ app.delete('/api/categories/:id', schema('Excluir categoria', 'Categories'), asy
     reply.code(404);
     return { error: 'Categoria não encontrada' };
   }
-  if (await KnowledgeTopic.exists({ userId: id(req), category: category.name })) {
+  if (await KnowledgeTopic.exists({ userId: id(req), categories: category.name })) {
     reply.code(409);
     return { error: 'Categoria em uso por tópicos. Altere esses tópicos antes de excluir.' };
   }
@@ -1019,6 +1033,7 @@ app.get('/ws', { websocket: true }, (socket, req) => {
 });
 await mongoose.connect(config.MONGO_URL);
 await migrateLegacyCommands();
+await migrateTopicCategories();
 await migrateCategories();
 await migrateAdditionalInstructionsTopics();
 startJobs();

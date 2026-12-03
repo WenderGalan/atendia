@@ -178,7 +178,7 @@ const topicSchema = new Schema(
     userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
     source: { type: String, enum: ['manual', 'additional_instructions'], default: 'manual' },
     title: { type: String, required: true },
-    category: { type: String, default: '' },
+    categories: { type: [String], default: [] },
     alternativeQuestions: { type: [String], default: [] },
     keywords: { type: [String], default: [] },
     answer: { type: String, required: true },
@@ -186,7 +186,7 @@ const topicSchema = new Schema(
   },
   opts,
 );
-topicSchema.index({ userId: 1, enabled: 1, category: 1 });
+topicSchema.index({ userId: 1, enabled: 1, categories: 1 });
 topicSchema.index(
   { userId: 1, source: 1 },
   { unique: true, partialFilterExpression: { source: 'additional_instructions' } },

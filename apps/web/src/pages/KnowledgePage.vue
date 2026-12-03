@@ -11,6 +11,7 @@ import {
   LoaderCircle,
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
+import CategoryPicker from '@/components/knowledge/CategoryPicker.vue';
 import DraftModal from '@/components/knowledge/DraftModal.vue';
 import ConversationSuggestionsModal from '@/components/knowledge/ConversationSuggestionsModal.vue';
 const {
@@ -25,6 +26,7 @@ const {
   topicTitleInput,
   selectedSuggestion,
   categories,
+  createTopicCategory,
   scheduleKnowledgeSearch,
   loadTopics,
   newTopic,
@@ -112,13 +114,20 @@ const {
         <div v-for="t in topics" :key="t._id" class="panel p-5 mb-3">
           <div class="flex justify-between gap-3">
             <div>
-              <span class="text-xs text-teal-700 font-bold">
-                {{
-                  t.source === 'additional_instructions'
-                    ? 'Automático · Instruções adicionais'
-                    : t.category || 'Sem categoria'
-                }}
+              <span
+                v-if="t.source === 'additional_instructions'"
+                class="text-xs text-teal-700 font-bold"
+              >
+                Automático · Instruções adicionais
               </span>
+              <div v-else class="topic-category-list">
+                <span v-for="category in t.categories || []" :key="category" class="category-chip">
+                  {{ category }}
+                </span>
+                <span v-if="!t.categories?.length" class="text-xs text-teal-700 font-bold">
+                  Sem categoria
+                </span>
+              </div>
               <h3 class="font-bold text-lg mt-1">{{ t.title }}</h3>
             </div>
             <span class="text-xs" :class="t.enabled ? 'text-teal-700' : 'text-slate-400'">
@@ -190,14 +199,19 @@ const {
           />
         </div>
         <div>
-          <label for="topic-category" class="label">Categoria</label>
-          <select id="topic-category" class="field" v-model="topicForm.category" required>
-            <option value="" disabled>Selecione uma categoria</option>
-            <option v-for="category in categories" :key="category" :value="category">
-              {{ category }}
-            </option>
-          </select>
-          <p class="help-text">Organiza o assunto e facilita a busca e os filtros.</p>
+          <label for="topic-categories" class="label">Categorias</label>
+          <CategoryPicker
+            input-id="topic-categories"
+            v-model="topicForm.categories"
+            :options="categories"
+            :disabled="busy"
+            :max="8"
+            @create="createTopicCategory"
+          />
+          <p class="help-text">
+            Digite uma categoria nova e pressione Enter para criá-la, ou selecione as que já
+            existem. Você pode escolher mais de uma, até 8 por tópico.
+          </p>
         </div>
         <div>
           <label for="topic-questions" class="label">Perguntas alternativas (uma por linha)</label>

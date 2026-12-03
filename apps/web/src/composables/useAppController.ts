@@ -198,9 +198,6 @@ export function useAppController() {
     topics = ref<any[]>([]),
     topicForm = ref<any>(null),
     categoryRows = ref<Category[]>([]),
-    categoryForm = ref<{ _id?: string; name: string; enabled: boolean } | null>(null),
-    categorySearch = ref(''),
-    categoryNameInput = ref<HTMLInputElement | null>(null),
     knowledgeSearch = ref(''),
     knowledgeCategory = ref(''),
     knowledgeEnabled = ref(''),
@@ -357,21 +354,6 @@ export function useAppController() {
   );
 
   const categories = computed(() => categoryRows.value.map((category) => category.name));
-
-  const visibleCategories = computed(() => {
-    const query = categorySearch.value
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLocaleLowerCase('pt-BR');
-    return categoryRows.value.filter((category) =>
-      category.name
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLocaleLowerCase('pt-BR')
-        .includes(query),
-    );
-  });
 
   const whatsappState = computed(() =>
     !online.value || !session.value || session.value.status === 'UNAVAILABLE'
@@ -779,9 +761,10 @@ export function useAppController() {
     menuOpen.value = false;
     if (value === 'inbox') handoffCount.value = 0;
     if (value === 'settings') refreshWhatsappStatus().catch(() => {});
-    if (value === 'categories' || value === 'knowledge')
+    if (value === 'knowledge') {
       loadCategories().catch((e) => (error.value = e.message));
-    if (value === 'knowledge') loadTopics().catch((e) => (error.value = e.message));
+      loadTopics().catch((e) => (error.value = e.message));
+    }
   }
 
   function scheduleChatSearch() {
@@ -875,7 +858,6 @@ export function useAppController() {
       messages.value = [];
       editor.value = '';
       categoryRows.value = [];
-      categoryForm.value = null;
       menuOpen.value = false;
     } finally {
       signingOut.value = false;
@@ -1488,52 +1470,48 @@ export function useAppController() {
     categoryRows.value = await api('/categories');
   }
 
-  async function focusCategoryName() {
-    await nextTick();
-    categoryNameInput.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    categoryNameInput.value?.focus({ preventScroll: true });
+  function normalizedCategoryName(value: string) {
+    return value
+      .trim()
+      .replace(/\s+/g, ' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('pt-BR');
   }
 
-  function newCategory() {
-    categoryForm.value = { name: '', enabled: true };
-    void focusCategoryName();
-  }
-
-  function editCategory(category: Category) {
-    categoryForm.value = { ...category, enabled: category.enabled !== false };
-    void focusCategoryName();
-  }
-
-  async function saveCategory() {
-    await act(async () => {
-      const category = categoryForm.value!;
-      const categoryId = category._id;
-      const oldName = categoryId
-        ? categoryRows.value.find((row) => row._id === categoryId)?.name
-        : '';
-      await api(categoryId ? `/categories/${categoryId}` : '/categories', {
-        method: categoryId ? 'PATCH' : 'POST',
-        body: JSON.stringify({ name: category.name, enabled: category.enabled }),
-      });
-      categoryForm.value = null;
-      await loadCategories();
-      const newName = categoryRows.value.find((row) => row._id === categoryId)?.name || '';
-      if (oldName && knowledgeCategory.value === oldName) knowledgeCategory.value = newName;
-      if (oldName && topicForm.value?.category === oldName) topicForm.value.category = newName;
-      await loadTopics();
-      showToast('success', 'Categoria salva.');
-    });
-  }
-
-  async function deleteCategory(category: Category) {
-    if (!confirm(`Excluir a categoria "${category.name}"?`)) return;
-    await act(async () => {
-      await api(`/categories/${category._id}`, { method: 'DELETE' });
-      await loadCategories();
-      if (knowledgeCategory.value === category.name) knowledgeCategory.value = '';
-      await loadTopics();
-      showToast('success', 'Categoria excluída.');
-    });
+  async function createTopicCategory(name: string) {
+    const form = topicForm.value;
+    if (!form) return;
+    const clean = name.trim().replace(/\s+/g, ' ');
+    if (!clean) return;
+    let categoryName = categoryRows.value.find(
+      (category) => normalizedCategoryName(category.name) === normalizedCategoryName(clean),
+    )?.name;
+    if (!categoryName) {
+      busy.value = true;
+      try {
+        const created = await api('/categories', {
+          method: 'POST',
+          body: JSON.stringify({ name: clean }),
+        });
+        await loadCategories();
+        categoryName = created.name;
+        showToast('success', `Categoria "${created.name}" criada.`);
+      } catch (e) {
+        showToast('error', (e as Error).message);
+        return;
+      } finally {
+        busy.value = false;
+      }
+    }
+    if (!categoryName || topicForm.value !== form) return;
+    const selected = Array.isArray(form.categories) ? form.categories : [];
+    if (
+      !selected.some(
+        (item: string) => normalizedCategoryName(item) === normalizedCategoryName(categoryName),
+      )
+    )
+      form.categories = [...selected, categoryName];
   }
 
   async function focusTopicTitle() {
@@ -1546,7 +1524,7 @@ export function useAppController() {
     selectedSuggestion.value = null;
     topicForm.value = {
       title: '',
-      category: '',
+      categories: [],
       alternativeQuestions: [],
       keywords: [],
       answer: '',
@@ -1557,7 +1535,10 @@ export function useAppController() {
 
   function editTopic(t: any) {
     selectedSuggestion.value = null;
-    topicForm.value = { ...t };
+    topicForm.value = {
+      ...t,
+      categories: Array.isArray(t.categories) ? [...t.categories] : [],
+    };
     void focusTopicTitle();
   }
 
@@ -1581,11 +1562,14 @@ export function useAppController() {
   async function saveTopic() {
     await act(async () => {
       const t = topicForm.value;
+      const selectedCategories = Array.isArray(t.categories) ? t.categories : [];
+      if (!selectedCategories.length)
+        throw new Error('Selecione ao menos uma categoria para o tópico.');
       await api(t._id ? `/knowledge/${t._id}` : '/knowledge', {
         method: t._id ? 'PATCH' : 'POST',
         body: JSON.stringify({
           title: t.title,
-          category: t.category,
+          categories: selectedCategories,
           alternativeQuestions: t.alternativeQuestions,
           keywords: t.keywords,
           answer: t.answer,
@@ -1616,12 +1600,15 @@ export function useAppController() {
 
   async function generateDraft() {
     await act(async () => {
-      topicForm.value = await api('/knowledge/generate-draft', {
+      const { category, ...draftTopic } = await api('/knowledge/generate-draft', {
         method: 'POST',
         body: JSON.stringify({ question: draftQuestion.value, notes: draftNotes.value }),
       });
-      if (!categories.value.includes(topicForm.value.category)) topicForm.value.category = '';
-      topicForm.value.enabled = true;
+      topicForm.value = {
+        ...draftTopic,
+        categories: categories.value.includes(category) ? [category] : [],
+        enabled: true,
+      };
       draftQuestion.value = '';
       draftNotes.value = '';
       draftModalOpen.value = false;
@@ -1685,7 +1672,7 @@ export function useAppController() {
     selectedSuggestion.value = item;
     topicForm.value = {
       title: item.title,
-      category: categories.value.includes(item.category) ? item.category : '',
+      categories: categories.value.includes(item.category) ? [item.category] : [],
       alternativeQuestions: [...item.alternativeQuestions],
       keywords: [...item.keywords],
       answer: item.answer,
@@ -1944,9 +1931,6 @@ export function useAppController() {
     topics,
     topicForm,
     categoryRows,
-    categoryForm,
-    categorySearch,
-    categoryNameInput,
     knowledgeSearch,
     knowledgeCategory,
     knowledgeEnabled,
@@ -1997,7 +1981,6 @@ export function useAppController() {
     sendTestNotification,
     openChatById,
     categories,
-    visibleCategories,
     whatsappState,
     whatsappSidebarLabel,
     connectedPhone,
@@ -2045,10 +2028,7 @@ export function useAppController() {
     generateMessage,
     improveFooter,
     loadTopics,
-    newCategory,
-    editCategory,
-    saveCategory,
-    deleteCategory,
+    createTopicCategory,
     newTopic,
     editTopic,
     openDraftModal,

@@ -582,7 +582,7 @@ const routes: Route[] = [
             [
               topic.title,
               topic.answer,
-              topic.category,
+              topic.categories.join(' '),
               topic.alternativeQuestions.join(' '),
               topic.keywords.join(' '),
             ]
@@ -590,7 +590,7 @@ const routes: Route[] = [
               .toLocaleLowerCase('pt-BR')
               .includes(search),
         )
-        .filter((topic) => !category || topic.category === category)
+        .filter((topic) => !category || topic.categories.includes(category))
         .filter((topic) => !enabled || topic.enabled === (enabled === 'true'))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 100);
@@ -606,7 +606,7 @@ const routes: Route[] = [
       const topic: DemoTopic = {
         _id: uid('topic'),
         title,
-        category: String(body.category || ''),
+        categories: strings(body.categories),
         alternativeQuestions: strings(body.alternativeQuestions),
         keywords: strings(body.keywords),
         answer: String(body.answer || ''),
@@ -626,7 +626,7 @@ const routes: Route[] = [
       const topic = state.topics.find((item) => item._id === params[0]);
       if (!topic) return fail('Tópico não encontrado.', 404);
       if (body.title !== undefined) topic.title = String(body.title).trim();
-      if (body.category !== undefined) topic.category = String(body.category);
+      if (body.categories !== undefined) topic.categories = strings(body.categories);
       if (body.answer !== undefined) topic.answer = String(body.answer);
       if (body.enabled !== undefined) topic.enabled = !!body.enabled;
       if (body.alternativeQuestions !== undefined)
@@ -734,9 +734,12 @@ const routes: Route[] = [
       if (body.enabled !== undefined) category.enabled = !!body.enabled;
       category.updatedAt = nowIso();
       if (previous !== name)
-        state.topics = state.topics.map((topic) =>
-          topic.category === previous ? { ...topic, category: name } : topic,
-        );
+        state.topics = state.topics.map((topic) => ({
+          ...topic,
+          categories: [
+            ...new Set(topic.categories.map((item) => (item === previous ? name : item))),
+          ],
+        }));
       return category;
     },
   },
@@ -746,7 +749,7 @@ const routes: Route[] = [
     handler: ({ params }) => {
       const category = state.categories.find((item) => item._id === params[0]);
       if (!category) return fail('Categoria não encontrada', 404);
-      if (state.topics.some((topic) => topic.category === category.name))
+      if (state.topics.some((topic) => topic.categories.includes(category.name)))
         return fail('Categoria em uso por tópicos. Altere esses tópicos antes de excluir.', 409);
       state.categories = state.categories.filter((item) => item._id !== category._id);
       return { ok: true };

@@ -18,17 +18,70 @@ export const categoryKey = (name: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('pt-BR');
 
+const flattenCategoryNames = (values: unknown[]) =>
+  values.flatMap((value) =>
+    Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string')
+      : typeof value === 'string'
+        ? [value]
+        : [],
+  );
+
+export async function renameTopicCategory(userId: string, oldName: string, name: string) {
+  const topics = await KnowledgeTopic.find({ userId, categories: oldName })
+    .select('_id categories')
+    .lean();
+  if (!topics.length) return;
+  await KnowledgeTopic.bulkWrite(
+    topics.map((topic) => ({
+      updateOne: {
+        filter: { _id: topic._id },
+        update: {
+          $set: {
+            categories: [
+              ...new Set(topic.categories.map((item) => (item === oldName ? name : item))),
+            ],
+          },
+        },
+      },
+    })),
+  );
+}
+
+export async function migrateTopicCategories() {
+  const legacy = await KnowledgeTopic.collection
+    .find({ categories: { $exists: false } }, { projection: { category: 1 } })
+    .toArray();
+  if (!legacy.length) return 0;
+  await KnowledgeTopic.collection.bulkWrite(
+    legacy.map((topic) => ({
+      updateOne: {
+        filter: { _id: topic._id },
+        update: {
+          $set: {
+            categories: cleanCategoryName(String(topic.category || ''))
+              ? [cleanCategoryName(String(topic.category))]
+              : [],
+          },
+          $unset: { category: '' },
+        },
+      },
+    })),
+  );
+  return legacy.length;
+}
+
 export async function ensureCategories(userId: string) {
   const user = await User.findById(userId).select('categoriesInitializedAt');
   if (!user || user.categoriesInitializedAt) return;
   const existing = await KnowledgeCategory.find({ userId }).select('normalizedName').lean();
   const names = new Map<string, string>();
   for (const name of defaultCategories) names.set(categoryKey(name), name);
-  const legacyNames = await KnowledgeTopic.distinct('category', { userId });
+  const legacyNames = flattenCategoryNames(await KnowledgeTopic.distinct('categories', { userId }));
   for (const name of legacyNames) {
-    if (typeof name !== 'string' || !cleanCategoryName(name)) continue;
-    const clean = cleanCategoryName(name),
-      key = categoryKey(clean);
+    const clean = cleanCategoryName(name);
+    if (!clean) continue;
+    const key = categoryKey(clean);
     if (!names.has(key)) names.set(key, clean);
   }
   for (const name of await KnowledgeCategory.distinct('name', { userId })) {
@@ -51,10 +104,8 @@ export async function ensureCategories(userId: string) {
   const saved = await KnowledgeCategory.find({ userId }).select('name normalizedName').lean();
   const canonical = new Map(saved.map((category) => [category.normalizedName, category.name]));
   for (const oldName of legacyNames) {
-    if (typeof oldName !== 'string' || !cleanCategoryName(oldName)) continue;
     const name = canonical.get(categoryKey(oldName));
-    if (name && name !== oldName)
-      await KnowledgeTopic.updateMany({ userId, category: oldName }, { $set: { category: name } });
+    if (name && name !== oldName) await renameTopicCategory(userId, oldName, name);
   }
   await User.updateOne(
     { _id: userId, categoriesInitializedAt: { $exists: false } },

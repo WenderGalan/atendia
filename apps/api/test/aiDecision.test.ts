@@ -22,7 +22,7 @@ vi.mock('../src/models.js', () => ({
         {
           _id: 'topic-1',
           title: 'Entrega',
-          category: '',
+          categories: [],
           alternativeQuestions: [],
           keywords: [],
           answer: 'Entregamos em casa.',
@@ -94,7 +94,7 @@ describe('decisão estruturada da IA', () => {
           _id: 'identity-1',
           title: 'Sobre o assistente e o comércio',
           source: 'additional_instructions',
-          category: '',
+          categories: [],
           alternativeQuestions: ['Quem é você?'],
           keywords: ['identidade do assistente'],
           answer: 'Você é o Troquinho, assistente virtual dos supermercados Sem Troco.',
@@ -111,7 +111,7 @@ describe('decisão estruturada da IA', () => {
         {
           _id: 'topic-1',
           title: 'Entrega',
-          category: 'Entrega',
+          categories: ['Entrega'],
           alternativeQuestions: [],
           keywords: [],
           answer: 'Entregamos em casa.',
@@ -124,13 +124,33 @@ describe('decisão estruturada da IA', () => {
     expect(await relevantTopics('user-1', 'Vocês fazem entrega?')).toEqual([]);
   });
 
+  it('mantém tópicos com mais de uma categoria quando ao menos uma está ativa', async () => {
+    vi.mocked(KnowledgeTopic.find).mockReturnValueOnce({
+      lean: async () => [
+        {
+          _id: 'topic-1',
+          title: 'Entrega',
+          categories: ['Entrega', 'Outros'],
+          alternativeQuestions: [],
+          keywords: [],
+          answer: 'Entregamos em casa.',
+        },
+      ],
+    } as any);
+    vi.mocked(KnowledgeCategory.find).mockReturnValueOnce({
+      select: () => ({ lean: async () => [{ name: 'Entrega' }] }),
+    } as any);
+    const topics = await relevantTopics('user-1', 'Vocês fazem entrega?');
+    expect(topics.map((topic) => String(topic._id))).toEqual(['topic-1']);
+  });
+
   it('encontra fatos que aparecem apenas na resposta cadastrada', async () => {
     vi.mocked(KnowledgeTopic.find).mockReturnValueOnce({
       lean: async () => [
         {
           _id: 'topic-1',
           title: 'Trocas',
-          category: '',
+          categories: [],
           alternativeQuestions: [],
           keywords: [],
           answer: 'Para trocar um produto, apresente o comprovante e o item sem uso.',
@@ -191,7 +211,7 @@ describe('decisão estruturada da IA', () => {
         {
           _id: 'topic-1',
           title: 'Horário de funcionamento',
-          category: '',
+          categories: [],
           alternativeQuestions: [],
           keywords: [],
           answer: 'Das 06:00 às 12:30 e das 15:00 às 20:00',
@@ -214,7 +234,7 @@ describe('decisão estruturada da IA', () => {
         {
           _id: 'topic-1',
           title: 'Horário de funcionamento',
-          category: '',
+          categories: [],
           alternativeQuestions: [],
           keywords: [],
           answer: 'De segunda a sexta, das 06:00 às 12:30 e das 15:00 às 20:00',
@@ -235,7 +255,7 @@ describe('decisão estruturada da IA', () => {
         {
           _id: 'topic-1',
           title: 'Arroz',
-          category: '',
+          categories: [],
           alternativeQuestions: [],
           keywords: [],
           answer: 'Temos arroz de 5 kg.',

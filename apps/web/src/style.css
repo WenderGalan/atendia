@@ -1550,6 +1550,119 @@ input[type='checkbox']:disabled {
 .knowledge-form {
   width: 100%;
 }
+.category-picker {
+  position: relative;
+}
+.category-picker-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 43px;
+  padding: 7px 9px;
+  border: 1px solid #ccdcd9;
+  border-radius: 10px;
+  background: #fff;
+}
+.category-picker-field:focus-within {
+  border-color: #138576;
+  box-shadow: 0 0 0 3px #d3efea;
+}
+.category-picker-field.is-disabled {
+  opacity: 0.62;
+}
+.category-picker-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 3px 2px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #17364b;
+  font-size: 14px;
+}
+.category-picker-input::placeholder {
+  color: #78909a;
+}
+.category-picker-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 5px);
+  right: 0;
+  left: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid #d8e5e9;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgba(16, 43, 70, 0.14);
+}
+.category-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #17364b;
+  font-size: 13px;
+  text-align: left;
+}
+.category-picker-option svg {
+  flex: none;
+  color: #67808b;
+}
+.category-picker-option.active,
+.category-picker-option:hover {
+  background: #e9f6f2;
+}
+.category-picker-option--create,
+.category-picker-option--create svg {
+  color: #0d7a6e;
+  font-weight: 700;
+}
+.category-picker-empty {
+  padding: 9px 10px;
+  color: #637b88;
+  font-size: 12px;
+}
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 9px;
+  border-radius: 999px;
+  background: #e9f6f2;
+  color: #11665c;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.topic-category-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.topic-category-list .category-chip {
+  padding: 4px 9px;
+}
+.category-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  color: inherit;
+}
+.category-chip-remove:hover {
+  background: rgba(13, 122, 110, 0.14);
+}
+.category-chip-remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .draft-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -2143,183 +2256,6 @@ input[type='checkbox']:disabled {
   }
   .whatsapp-feedback {
     text-align: center;
-  }
-}
-.category-section {
-  display: grid;
-  gap: 16px;
-}
-.category-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.category-search {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  padding: 0 14px;
-  border: 1px solid #d8e5e9;
-  border-radius: 12px;
-  background: #fff;
-  color: #67808b;
-}
-.category-search:focus-within {
-  outline: 3px solid #bcebe2;
-  border-color: #1a998b;
-}
-.category-search input {
-  width: 100%;
-  min-height: 43px;
-  outline: 0;
-  background: transparent;
-  color: #17364b;
-  font-size: 14px;
-}
-.category-search input::placeholder {
-  color: #78909a;
-}
-.category-count {
-  color: #67808b;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.category-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-.category-card {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  min-width: 0;
-  padding: 19px 20px;
-  border: 1px solid #dce9ec;
-  box-shadow: 0 7px 24px rgba(16, 43, 70, 0.035);
-}
-.category-card--inactive {
-  background: #f9fbfc;
-}
-.category-card-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.category-card-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: #e9f6f2;
-  color: #127c70;
-}
-.category-card--inactive .category-card-icon {
-  background: #ebeff2;
-  color: #78909a;
-}
-.category-card-copy {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-.category-card h2 {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: #17364b;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.35;
-}
-.category-state {
-  flex: none;
-  padding: 5px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-}
-.category-state--active {
-  background: #e8f7f0;
-  color: #177d57;
-}
-.category-state--inactive {
-  background: #edf1f3;
-  color: #637987;
-}
-.category-card-description {
-  min-height: 36px;
-  color: #637b88;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.category-card .knowledge-item-actions {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid #e6eff1;
-}
-.category-empty {
-  padding: 28px;
-  color: #637b88;
-  font-size: 14px;
-}
-.category-form {
-  max-width: 720px;
-}
-.category-enabled-control {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 14px;
-  border: 1px solid #dce9ec;
-  border-radius: 11px;
-  background: #f7fafb;
-  cursor: pointer;
-}
-.category-enabled-control input {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  margin-top: 2px;
-  accent-color: #087e73;
-}
-.category-enabled-control span {
-  display: grid;
-  gap: 3px;
-}
-.category-enabled-control strong {
-  color: #17364b;
-  font-size: 14px;
-}
-.category-enabled-control small {
-  color: #637b88;
-  font-size: 12px;
-  line-height: 1.45;
-}
-@media (max-width: 700px) {
-  .category-grid {
-    grid-template-columns: 1fr;
-  }
-  .category-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 7px;
-  }
-  .category-search {
-    width: 100%;
-  }
-  .category-count {
-    align-self: flex-end;
   }
 }
 .install-prompt {
@@ -3311,7 +3247,6 @@ html[data-theme='dark'] .whatsapp-panel,
 html[data-theme='dark'] .whatsapp-controls,
 html[data-theme='dark'] .attendant-schedule-editor,
 html[data-theme='dark'] .attendant-day,
-html[data-theme='dark'] .category-card,
 html[data-theme='dark'] .suggestion-card,
 html[data-theme='dark'] .suggestion-source,
 html[data-theme='dark'] .dashboard-stat,
@@ -3511,8 +3446,6 @@ html[data-theme='dark'] .server-config.missing {
 html[data-theme='dark'] .whatsapp-identity,
 html[data-theme='dark'] .whatsapp-guidance,
 html[data-theme='dark'] .qr-placeholder,
-html[data-theme='dark'] .category-toolbar,
-html[data-theme='dark'] .category-search,
 html[data-theme='dark'] .dashboard-periods,
 html[data-theme='dark'] .dashboard-link-grid button {
   background: #1b2f3d;
@@ -3635,8 +3568,6 @@ html[data-theme='dark'] .settings-automation > div:nth-child(2),
 html[data-theme='dark'] .settings-automation > div:nth-child(3),
 html[data-theme='dark'] .settings-automation > div:nth-child(4),
 html[data-theme='dark'] .attendant-week,
-html[data-theme='dark'] .category-enabled-control,
-html[data-theme='dark'] .category-card--inactive,
 html[data-theme='dark'] .conversation-state-preview {
   background: #1b2f3d;
   border-color: #264050;
@@ -3647,9 +3578,6 @@ html[data-theme='dark'] .settings-automation > div:nth-child(4) label,
 html[data-theme='dark'] .attendant-schedule-switch,
 html[data-theme='dark'] .attendant-schedule-heading h3,
 html[data-theme='dark'] .attendant-day-name strong,
-html[data-theme='dark'] .category-card h2,
-html[data-theme='dark'] .category-enabled-control strong,
-html[data-theme='dark'] .category-search input,
 html[data-theme='dark'] .whatsapp-controls-header h3,
 html[data-theme='dark'] .qr-instructions b,
 html[data-theme='dark'] .whatsapp-guidance b {
@@ -3657,27 +3585,53 @@ html[data-theme='dark'] .whatsapp-guidance b {
 }
 html[data-theme='dark'] .attendant-schedule-heading p,
 html[data-theme='dark'] .attendant-day-name span,
-html[data-theme='dark'] .category-card-description,
-html[data-theme='dark'] .category-enabled-control small,
-html[data-theme='dark'] .category-empty,
-html[data-theme='dark'] .category-count,
-html[data-theme='dark'] .category-search,
 html[data-theme='dark'] .whatsapp-controls-header p,
 html[data-theme='dark'] .qr-instructions p {
   color: #9fb3bd;
 }
-html[data-theme='dark'] .category-search input::placeholder {
+html[data-theme='dark'] .category-picker-field {
+  background: #12222f;
+  border-color: #264050;
+}
+html[data-theme='dark'] .category-picker-field:focus-within {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.22);
+}
+html[data-theme='dark'] .category-picker-input {
+  color: #e6eef2;
+}
+html[data-theme='dark'] .category-picker-input::placeholder {
   color: #7f97a2;
 }
-html[data-theme='dark'] .category-state--active {
+html[data-theme='dark'] .category-picker-menu {
+  background: #12222f;
+  border-color: #264050;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+html[data-theme='dark'] .category-picker-option {
+  color: #e6eef2;
+}
+html[data-theme='dark'] .category-picker-option svg {
+  color: #9fb3bd;
+}
+html[data-theme='dark'] .category-picker-option.active,
+html[data-theme='dark'] .category-picker-option:hover {
+  background: #1b2f3d;
+}
+html[data-theme='dark'] .category-picker-option--create,
+html[data-theme='dark'] .category-picker-option--create svg {
+  color: #7fe3d6;
+}
+html[data-theme='dark'] .category-picker-empty {
+  color: #9fb3bd;
+}
+html[data-theme='dark'] .category-chip {
   background: #123c38;
   color: #7fe3d6;
 }
-html[data-theme='dark'] .category-state--inactive {
-  background: #1b2f3d;
-  color: #9fb3bd;
+html[data-theme='dark'] .category-chip-remove:hover {
+  background: rgba(127, 227, 214, 0.16);
 }
-html[data-theme='dark'] .category-card .knowledge-item-actions,
 html[data-theme='dark'] .attendant-day + .attendant-day {
   border-color: #264050;
 }

@@ -109,7 +109,8 @@
 ### 4.3 Base de conhecimento
 - Buscar por título, pergunta, categoria ou palavra-chave; filtrar por categoria e estado ativo/pausado.
 - Criar, editar, pausar, reativar e excluir tópico.
-- Campos: `title`, `category`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, timestamps.
+- Selecionar uma ou mais categorias no próprio formulário do tópico, podendo digitar e criar uma categoria nova sem sair da tela de Conhecimento.
+- Campos: `title`, `categories[]`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, timestamps.
 - Geração de **rascunho** pela IA a partir de pergunta e notas/resposta fornecidas pelo usuário; **nunca salvar/publicar automaticamente**.
 - Sugestões de tópicos a partir de 1 a 100 conversas privadas recentes do WhatsApp conectado (padrão 20), usando trechos de texto com pergunta do cliente e resposta enviada pela conta. Mostrar os trechos de origem; cada sugestão passa por revisão e salvamento individual. Respostas da conta podem ter sido geradas pela automação, portanto não são consideradas fatos verificados sem revisão humana.
 
@@ -202,7 +203,7 @@ Opções selecionáveis por usuário:
 
 ### 7.1 Busca inicial de conhecimento
 
-- FAQ com `title`, `category`, `alternativeQuestions`, `keywords`, `answer`, `enabled`.
+- FAQ com `title`, `categories[]`, `alternativeQuestions`, `keywords`, `answer`, `enabled`.
 - Busca inicial simples por termos normalizados, palavras-chave, alternativas e relevância textual; só tópicos ativos. Limitar número de tópicos passados ao modelo.
 - Não exigir embeddings, banco vetorial, Redis ou RAG avançado no MVP. Estruturar busca como serviço substituível.
 - Priorizar respostas oficiais da base. Se informação necessária não existe e esclarecimento não ajuda, encaminhar humano.
@@ -240,7 +241,7 @@ Opções selecionáveis por usuário:
 `userId`, `chatId`, `contactId`/telefone, `state` (`AI|WAITING_HUMAN|HUMAN`), `assignedTo` (conta ou `external_phone`), `handoffReason`, `lastIncomingMessageId`, `lastHandledMessageId`, `lastAgentMessageAt`, `warningDueAt`, `closeDueAt`, `inactivityStage`, `temporaryPauseUntil`, `conversationVersion`, `closedAt`, `closedReason`, timestamps. Índice único `{userId,chatId}`.
 
 ### `knowledge_topics`
-`userId`, `title`, `category`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, `createdAt`, `updatedAt`. Índices `{userId, enabled, category}` e mecanismos de pesquisa apropriados.
+`userId`, `title`, `categories[]`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, `createdAt`, `updatedAt`. Índices `{userId, enabled, categories}` e mecanismos de pesquisa apropriados.
 
 ### `knowledge_categories`
 `userId`, `name`, `normalizedName`, `createdAt`, `updatedAt`. Índice único `{userId, normalizedName}`. Cada conta recebe inicialmente Atendimento, Produtos e serviços, Preços, Pedidos, Pagamentos, Entrega, Trocas e devoluções, Horários e Outros. Categorias já usadas em tópicos são incorporadas na migração. Renomear atualiza os tópicos da conta; excluir exige que a categoria não esteja em uso.

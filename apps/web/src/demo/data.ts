@@ -40,7 +40,7 @@ export type DemoMessage = {
 export type DemoTopic = {
   _id: string;
   title: string;
-  category: string;
+  categories: string[];
   alternativeQuestions: string[];
   keywords: string[];
   answer: string;
@@ -379,7 +379,7 @@ export const initialCategories: DemoCategory[] = [
 const topic = (
   id: string,
   title: string,
-  category: string,
+  categories: string[],
   answer: string,
   alternativeQuestions: string[],
   keywords: string[],
@@ -387,7 +387,7 @@ const topic = (
 ): DemoTopic => ({
   _id: `demo-topic-${id}`,
   title,
-  category,
+  categories,
   answer,
   alternativeQuestions,
   keywords,
@@ -401,7 +401,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '1',
     'Banho e tosa',
-    'Preços',
+    ['Preços', 'Produtos e serviços'],
     'Banho para porte pequeno custa R$ 55 e o banho e tosa completa, R$ 95. Para porte médio (até 20 kg), o banho simples custa R$ 70 e o banho e tosa completa, R$ 95. O banho inclui secagem e perfumaria.',
     ['Quanto custa o banho?', 'Qual o preço da tosa?', 'Quanto é banho e tosa para porte médio?'],
     ['banho', 'tosa', 'preço', 'valor'],
@@ -409,7 +409,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '2',
     'Horário de funcionamento',
-    'Horários',
+    ['Horários'],
     'Atendemos de segunda a sexta, das 8h às 18h, e no sábado, das 8h às 13h. Domingo e feriados a loja fica fechada.',
     ['Que horas vocês abrem?', 'Até que horas fica aberto?', 'Abre no sábado?'],
     ['horário', 'aberto', 'fecha', 'funcionamento'],
@@ -417,7 +417,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '3',
     'Entrega de ração e petiscos',
-    'Entrega',
+    ['Entrega'],
     'Entregamos ração, petiscos e acessórios em até 24h na região central. O frete custa R$ 12 e é grátis em compras acima de R$ 150. Pedidos feitos até as 15h saem no mesmo dia.',
     ['Vocês entregam?', 'Qual o valor do frete?', 'Quanto tempo demora a entrega?'],
     ['entrega', 'frete', 'delivery', 'entregam'],
@@ -425,7 +425,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '4',
     'Formas de pagamento',
-    'Pagamentos',
+    ['Pagamentos'],
     'Aceitamos Pix, cartão de débito, cartão de crédito em até 3x sem juros e dinheiro.',
     ['Aceita pix?', 'Posso parcelar?', 'Quais as formas de pagamento?'],
     ['pagamento', 'pix', 'cartão', 'parcelar'],
@@ -433,7 +433,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '5',
     'Trocas e devoluções',
-    'Trocas e devoluções',
+    ['Trocas e devoluções'],
     'Aceitamos troca em até 7 dias corridos, com a nota fiscal, desde que o produto esteja lacrado e sem uso. Produtos com defeito são trocados sem custo.',
     ['Como faço para trocar?', 'Posso devolver?', 'Qual o prazo de troca?'],
     ['troca', 'devolução', 'defeito'],
@@ -441,7 +441,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '6',
     'Vacinação',
-    'Produtos e serviços',
+    ['Produtos e serviços'],
     'Aplicamos a vacina V8 e a antirrábica às terças e quintas, das 9h às 16h. É necessário agendar com antecedência e trazer a carteira de vacinação do pet.',
     ['Vocês aplicam vacina?', 'Qual o dia da vacina?', 'Precisa agendar vacina?'],
     ['vacina', 'vacinação', 'antirrábica'],
@@ -449,7 +449,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '7',
     'Agendamento de banho e tosa',
-    'Atendimento',
+    ['Atendimento', 'Horários'],
     'O agendamento de banho e tosa é feito pelo WhatsApp. Informe o porte do pet e o dia desejado. Temos horários às 8h, 10h, 13h, 15h e 17h, de segunda a sábado.',
     ['Como agendo o banho?', 'Tem vaga para sábado?', 'Quais horários disponíveis?'],
     ['agendar', 'agendamento', 'horário', 'vaga'],
@@ -457,7 +457,7 @@ export const initialTopics: DemoTopic[] = [
   topic(
     '8',
     'Leva e traz do pet',
-    'Produtos e serviços',
+    ['Produtos e serviços'],
     'O serviço de leva e traz está suspenso temporariamente. Por favor, traga o pet até a loja no horário agendado.',
     ['Vocês buscam o pet?', 'Tem leva e traz?'],
     ['leva e traz', 'buscar', 'transporte'],

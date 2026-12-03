@@ -65,7 +65,7 @@ try {
     throw new Error('Category leaked across accounts');
   const topic = await call('/knowledge', 'POST', ca, {
     title: 'Entrega',
-    category: 'Loja',
+    categories: ['Loja', 'Entrega'],
     answer: 'Retirada local',
     alternativeQuestions: [],
     keywords: [],
@@ -76,13 +76,14 @@ try {
     throw new Error('Category in use deleted');
   const renamed = await call(`/categories/${category._id}`, 'PATCH', ca, { name: 'Lojas' });
   if (!renamed.ok) throw new Error('Rename category failed ' + renamed.status);
-  if ((await KnowledgeTopic.findOne({ userId: a._id, title: 'Entrega' }))?.category !== 'Lojas')
-    throw new Error('Topic category not renamed');
+  const renamedTopic = await KnowledgeTopic.findOne({ userId: a._id, title: 'Entrega' }).lean();
+  if (!renamedTopic?.categories.includes('Lojas') || !renamedTopic.categories.includes('Entrega'))
+    throw new Error('Topic categories not renamed');
   if (
     (
       await call('/knowledge', 'POST', ca, {
         title: 'Inválido',
-        category: 'Inexistente',
+        categories: ['Inexistente'],
         answer: 'Resposta',
       })
     ).status !== 400

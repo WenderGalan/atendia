@@ -6,7 +6,7 @@ export function additionalInstructionsTopic(instructions: string) {
   return {
     source: additionalInstructionsSource,
     title: 'Sobre o assistente e o comércio',
-    category: '',
+    categories: [],
     alternativeQuestions: [
       'Quem é você?',
       'Qual é o seu nome?',

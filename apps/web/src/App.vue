@@ -3,7 +3,6 @@ import {
   House,
   MessageCircle,
   BookOpen,
-  Tags,
   Settings as SettingsIcon,
   LogOut,
   UserRound,
@@ -22,7 +21,6 @@ import { pageMeta } from '@/config/pages';
 import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
 import KnowledgePage from '@/pages/KnowledgePage.vue';
-import CategoriesPage from '@/pages/CategoriesPage.vue';
 import SettingsPage from '@/pages/SettingsPage.vue';
 import LoginPage from '@/pages/LoginPage.vue';
 import InstallPrompt from '@/components/InstallPrompt.vue';
@@ -159,14 +157,6 @@ const {
         </button>
         <button
           class="side-link"
-          :class="{ active: page === 'categories' }"
-          @click="setPage('categories')"
-        >
-          <Tags :size="19" />
-          Categorias
-        </button>
-        <button
-          class="side-link"
           :class="{ active: page === 'settings' }"
           @click="setPage('settings')"
         >
@@ -251,7 +241,6 @@ const {
       <HomePage v-if="page === 'home'" @navigate="setPage" />
       <InboxPage v-else-if="page === 'inbox'" />
       <KnowledgePage v-else-if="page === 'knowledge'" />
-      <CategoriesPage v-else-if="page === 'categories'" />
       <SettingsPage v-else />
     </main>
   </div>

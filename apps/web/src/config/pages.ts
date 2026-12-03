@@ -1,4 +1,4 @@
-export const pageIds = ['home', 'inbox', 'knowledge', 'categories', 'settings'] as const;
+export const pageIds = ['home', 'inbox', 'knowledge', 'settings'] as const;
 
 export type Page = (typeof pageIds)[number];
 
@@ -14,10 +14,6 @@ export const pageMeta: Record<Page, { title: string; subtitle: string }> = {
   knowledge: {
     title: 'Conhecimento',
     subtitle: 'Informações verificadas usadas nas respostas da IA.',
-  },
-  categories: {
-    title: 'Categorias',
-    subtitle: 'Organize os assuntos da base de conhecimento.',
   },
   settings: {
     title: 'Configurações',

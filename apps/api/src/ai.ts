@@ -76,11 +76,13 @@ export async function relevantTopics(userId: string, question: string) {
   ]);
   const inactive = new Set(inactiveCategories.map((category) => category.name));
   return topics
-    .filter((topic) => !inactive.has(topic.category))
+    .filter(
+      (topic) => !topic.categories.length || topic.categories.some((name) => !inactive.has(name)),
+    )
     .map((t) => ({
       topic: t,
       score:
-        [t.title, ...t.alternativeQuestions, ...t.keywords, t.category, t.answer].reduce(
+        [t.title, ...t.alternativeQuestions, ...t.keywords, ...t.categories, t.answer].reduce(
           (n, s) =>
             n +
             normalize(s)
