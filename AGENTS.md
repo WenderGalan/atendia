@@ -51,6 +51,7 @@ Regras do mock:
 - O modo demo não tem WebSocket: `connectWs` é ignorado. Se um fluxo passar a depender de evento em tempo real, ajuste a tela para funcionar com recarregamentos REST.
 - Nunca copie nomes, telefones, conversas, e-mails ou chaves reais para as fixtures; os textos seguem português do Brasil.
 - Valide os dois builds antes de finalizar: `VITE_DEMO=true npm run build -w @atendia/web` (vitrine com mock) e `npm run build -w @atendia/web` (produção, sem dados de demonstração).
+- O deploy de vitrine usa o `vercel.json` da raiz, que já roda o build com `VITE_DEMO=true` e publica `apps/web/dist`. Se o caminho ou o comando do build mudar, atualize o `vercel.json` e o `README.md`.
 
 ## Regras de interface
 

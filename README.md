@@ -104,7 +104,7 @@ Para publicar uma demonstração clicável do painel sem servidor — por exempl
 VITE_DEMO=true npm run build -w @atendia/web
 ```
 
-O resultado fica em `apps/web/dist` e pode ser servido por qualquer hospedagem estática. No Vercel, use a raiz do repositório como Root Directory, `npm ci` como Install Command, `npm run build -w @atendia/web` como Build Command, `apps/web/dist` como Output Directory e defina a variável `VITE_DEMO=true` para Production e Preview. Não configure `OPENROUTER_API_KEY`, `WAHA_API_KEY`, `COOKIE_SECRET` ou chaves VAPID nesse projeto: a demonstração não usa nenhuma delas.
+O resultado fica em `apps/web/dist` e pode ser servido por qualquer hospedagem estática. No Vercel, basta importar o repositório: o [`vercel.json`](vercel.json) da raiz já define `npm ci`, o build de demonstração (com `VITE_DEMO=true` no próprio comando) e a saída em `apps/web/dist`, então não é preciso configurar nada no painel. Mantenha a Root Directory na raiz do repositório, que é o padrão. Para publicar o painel apontando para uma API real, troque o `buildCommand` do `vercel.json` por `npm run build -w @atendia/web`. Não configure `OPENROUTER_API_KEY`, `WAHA_API_KEY`, `COOKIE_SECRET` ou chaves VAPID nesse projeto: a demonstração não usa nenhuma delas.
 
 No modo demonstração o login aceita qualquer usuário e senha e a interface avisa que os dados são fictícios. Tudo roda no navegador: nenhuma mensagem é enviada ao WhatsApp, o estado volta ao início ao recarregar e não há WebSocket, então as conversas se atualizam por requisições REST. Sem `VITE_DEMO`, o build normal continua apontando para a API real e não inclui o mock.
 

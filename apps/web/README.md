@@ -19,6 +19,8 @@ VITE_DEMO=true npm run dev:web
 VITE_DEMO=true npm run build -w @atendia/web
 ```
 
+O `vercel.json` da raiz já usa esse comando no deploy de vitrine.
+
 Sem a variável, `vite.config.ts` troca o import `@/demo/api` por `src/demo/disabled.ts` e nenhum dado de demonstração entra no bundle de produção. No modo demo:
 
 - o login aceita qualquer usuário e senha, com aviso na tela de que os dados são fictícios;
