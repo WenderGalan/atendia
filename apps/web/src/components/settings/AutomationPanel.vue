@@ -17,6 +17,11 @@ const {
   generateAttendantSchedule,
   generateMessage,
 } = useAppContext();
+
+function onAutomationEnabledChange(event: Event) {
+  if (!settings.value) return;
+  if ((event.target as HTMLInputElement).checked) settings.value.attendantAvailable = true;
+}
 </script>
 
 <template>
@@ -37,7 +42,11 @@ const {
     </div>
     <div>
       <label class="flex gap-2">
-        <input type="checkbox" v-model="settings.automationEnabled" />
+        <input
+          type="checkbox"
+          v-model="settings.automationEnabled"
+          @change="onAutomationEnabledChange"
+        />
         Respostas automáticas ativas
       </label>
       <p class="help-text">
