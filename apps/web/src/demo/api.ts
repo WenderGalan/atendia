@@ -691,16 +691,17 @@ const routes: Route[] = [
     path: /^\/knowledge\/generate-draft$/,
     handler: ({ body }) => {
       const question = String(body.question || '').trim();
-      const title = question
-        ? question.charAt(0).toLocaleUpperCase('pt-BR') + question.slice(1)
-        : 'Novo tópico de demonstração';
+      const notes = String(body.notes || '').trim();
+      if (!question && !notes)
+        return fail('Informe a pergunta do cliente ou as informações verificadas.');
+      const titleSource = (notes.split('\n')[0] || question).trim();
+      const title = titleSource.charAt(0).toLocaleUpperCase('pt-BR') + titleSource.slice(1);
       return {
         title: title.slice(0, 120),
         category: state.categories[0]?.name || 'Atendimento',
         alternativeQuestions: question ? [question] : [],
         keywords: ['demonstração', 'exemplo'],
-        answer:
-          'Texto de rascunho gerado no modo demonstração. Ele não foi produzido por IA: revise os fatos, ajuste a redação e salve o tópico para publicar.',
+        answer: notes,
         enabled: true,
       };
     },

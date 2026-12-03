@@ -1689,7 +1689,13 @@ export function useAppController() {
       draftQuestion.value = '';
       draftNotes.value = '';
       draftModalOpen.value = false;
-      showToast('success', 'Rascunho gerado. Revise e salve para publicar.');
+      const hasAnswer = !!String(draftTopic.answer || '').trim();
+      showToast(
+        hasAnswer ? 'success' : 'info',
+        hasAnswer
+          ? 'Rascunho gerado. Revise e salve para publicar.'
+          : 'Rascunho gerado. Complete as informações verificadas antes de salvar.',
+      );
       await focusTopicTitle();
     });
   }

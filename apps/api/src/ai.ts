@@ -433,14 +433,17 @@ export async function draft(userId: string, question: string, notes: string) {
     [
       {
         role: 'system',
-        content: `Organize as notas verificadas em um tópico JSON com title, category, alternativeQuestions, keywords e answer. O campo answer deve registrar fatos para a IA adaptar às perguntas dos clientes, não uma mensagem pronta com saudação ou resposta genérica. Use somente os fatos das notas humanas. Não acrescente informações. Escolha a categoria entre: ${JSON.stringify(categories.map((c) => c.name))}.`,
+        content: `Organize o conteúdo fornecido em um tópico JSON com title, category, alternativeQuestions, keywords e answer. Use somente os fatos presentes na pergunta e nas notas, sem inventar preços, prazos, condições ou promessas. O campo answer deve registrar os fatos confirmados das notas, organizados para a IA adaptar às perguntas dos clientes; não é uma mensagem pronta com saudação ou resposta genérica. Se houver notas, o answer nunca deve ficar vazio. Quando houver pergunta do cliente, use-a para orientar title e alternativeQuestions. Quando houver apenas as notas, deduza title, alternativeQuestions e keywords delas. Quando houver apenas a pergunta, produza title, alternativeQuestions e keywords e devolva answer vazio. Escolha a categoria entre: ${JSON.stringify(categories.map((c) => c.name))}.`,
       },
-      { role: 'user', content: `Pergunta: ${question}\nNotas verificadas: ${notes}` },
+      {
+        role: 'user',
+        content: `Pergunta do cliente: ${question || '(não informada)'}\nInformações ou notas verificadas: ${notes || '(não informadas)'}`,
+      },
     ],
     true,
     { reasoningEffort: 'low', providerSort: 'throughput' },
   );
-  return z
+  const parsed = z
     .object({
       title: z.string(),
       category: z.string(),
@@ -449,6 +452,10 @@ export async function draft(userId: string, question: string, notes: string) {
       answer: z.string(),
     })
     .parse(JSON.parse(raw.replace(/^```json\s*|\s*```$/g, '')));
+  // Sem notas humanas não há fato verificado que sustente uma resposta.
+  if (!notes.trim()) return { ...parsed, answer: '' };
+  // Se o modelo ignorar as notas no answer, o texto humano ainda sustenta o rascunho.
+  return parsed.answer.trim() ? parsed : { ...parsed, answer: notes };
 }
 export async function suggestKnowledgeTopics(
   userId: string,

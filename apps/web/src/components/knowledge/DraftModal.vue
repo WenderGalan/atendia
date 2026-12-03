@@ -38,8 +38,8 @@ const {
             Criar rascunho com IA
           </h2>
           <p class="text-sm text-slate-500 mt-2">
-            Informe a pergunta e os fatos confirmados. O rascunho será aberto para revisão antes de
-            salvar.
+            Você pode enviar só a pergunta, só as informações ou os dois. A IA organiza o tópico e
+            você revisa antes de salvar.
           </p>
         </div>
         <button
@@ -54,7 +54,7 @@ const {
       </div>
       <form class="space-y-4 mt-5" @submit.prevent="generateDraft">
         <div>
-          <label for="draft-question" class="label">Pergunta do cliente</label>
+          <label for="draft-question" class="label">Pergunta do cliente (opcional)</label>
           <div class="dictation-field">
             <textarea
               id="draft-question"
@@ -63,7 +63,7 @@ const {
               rows="3"
               v-model="draftQuestion"
               maxlength="500"
-              required
+              placeholder="Ex.: quais são os horários de atendimento?"
             ></textarea>
             <button
               class="dictation-button"
@@ -88,6 +88,10 @@ const {
               <Mic v-else :size="19" />
             </button>
           </div>
+          <p class="help-text">
+            Orienta o título, as perguntas alternativas e as palavras-chave. Os fatos confirmados
+            vão no campo abaixo.
+          </p>
         </div>
         <div>
           <label for="draft-notes" class="label">Informações ou notas verificadas</label>
@@ -95,10 +99,10 @@ const {
             <textarea
               id="draft-notes"
               class="field"
-              rows="5"
+              rows="6"
               v-model="draftNotes"
               maxlength="3000"
-              required
+              placeholder="Ex.: atendemos de segunda a sexta, das 8h às 18h."
             ></textarea>
             <button
               class="dictation-button"
@@ -123,7 +127,10 @@ const {
               <Mic v-else :size="19" />
             </button>
           </div>
-          <p class="help-text">A IA organiza seu texto; não inclua informações sem confirmação.</p>
+          <p class="help-text">
+            Fale ou dite os fatos confirmados; a IA organiza o texto sem acrescentar informações.
+            Preencha ao menos um dos campos.
+          </p>
         </div>
         <p v-if="dictationField" class="help-text dictation-status" role="status">
           {{ dictationStopping ? 'Finalizando ditado…' : 'Ouvindo… Toque no quadrado para parar.' }}
@@ -142,7 +149,7 @@ const {
           <button
             class="btn"
             type="submit"
-            :disabled="busy || !!dictationField || !draftQuestion.trim() || !draftNotes.trim()"
+            :disabled="busy || !!dictationField || (!draftQuestion.trim() && !draftNotes.trim())"
             :aria-busy="busy"
           >
             <LoaderCircle v-if="busy" :size="17" class="spin" />

@@ -982,9 +982,20 @@ app.post(
   schema('Gerar rascunho sem salvar', 'Knowledge'),
   async (req) => {
     const input = z
-      .object({ question: z.string().min(1).max(500), notes: z.string().min(1).max(3000) })
-      .parse(req.body);
-    return draft(id(req), input.question, input.notes);
+      .object({
+        question: z.string().max(500).optional(),
+        notes: z.string().max(3000).optional(),
+      })
+      .parse(req.body ?? {});
+    const question = (input.question || '').trim();
+    const notes = (input.notes || '').trim();
+    if (!question && !notes) {
+      throw Object.assign(
+        new Error('Informe a pergunta do cliente ou as informações verificadas.'),
+        { statusCode: 400 },
+      );
+    }
+    return draft(id(req), question, notes);
   },
 );
 app.post(
