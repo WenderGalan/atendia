@@ -1,0 +1,52 @@
+import { Bot, Hand, MessageCircle, Package, Paintbrush, Sparkles, Truck } from 'lucide-vue-next';
+
+export const settingsSections = [
+  {
+    id: 'connection',
+    label: 'Conexão',
+    description: 'WhatsApp, QR Code e sessão',
+    icon: MessageCircle,
+  },
+  {
+    id: 'automation',
+    label: 'Automação',
+    description: 'Respostas automáticas e regras',
+    icon: Bot,
+  },
+  {
+    id: 'orders',
+    label: 'Pedidos',
+    description: 'Mensagens e captura de pedidos',
+    icon: Package,
+  },
+  {
+    id: 'delivery',
+    label: 'Entrega',
+    description: 'Uber Direct, endereço e avisos',
+    icon: Truck,
+  },
+  {
+    id: 'ai',
+    label: 'Inteligência artificial',
+    description: 'Modelo, histórico e temperatura',
+    icon: Sparkles,
+  },
+  {
+    id: 'human',
+    label: 'Atendimento humano',
+    description: 'Horários e transição de atendimento',
+    icon: Hand,
+  },
+  {
+    id: 'appearance',
+    label: 'Aparência',
+    description: 'Tema e personalização',
+    icon: Paintbrush,
+  },
+] as const;
+
+export type SettingsSection = (typeof settingsSections)[number]['id'];
+
+export function settingsSectionLabel(section: SettingsSection) {
+  return settingsSections.find((item) => item.id === section)?.label || 'Configurações';
+}

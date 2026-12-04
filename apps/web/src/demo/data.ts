@@ -59,6 +59,64 @@ export type DemoCategory = {
   updatedAt: string;
 };
 
+export type DemoOrderStatus = 'AWAITING_REVIEW' | 'CONFIRMED' | 'COMPLETED' | 'CANCELED';
+
+export type DemoOrder = {
+  _id: string;
+  number?: number;
+  contactName?: string;
+  chatId: string;
+  status: DemoOrderStatus;
+  origin: 'whatsapp' | 'simulation';
+  items: { description: string; quantity: string; notes: string }[];
+  fulfillment: 'DELIVERY' | 'PICKUP';
+  address: {
+    street: string;
+    number: string;
+    complement: string;
+    neighborhood: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    reference: string;
+  };
+  scheduleText: string;
+  scheduledFor: string | null;
+  notes: string;
+  summary: string;
+  quote?: {
+    provider: 'uber';
+    externalId: string;
+    feeCents: number;
+    currency: string;
+    etaMinutes?: number;
+    expiresAt?: string;
+    quotedAt: string;
+  } | null;
+  createdAt: string;
+  confirmedAt: string | null;
+  completedAt: string | null;
+  canceledAt: string | null;
+  cancelReason: string | null;
+  orderValueCents?: number;
+  deliveryFeeCents?: number;
+  totalCents?: number;
+  packageWeightKg?: number | null;
+  paymentConfirmedAt?: string | null;
+  delivery?: {
+    provider: 'uber';
+    externalId: string;
+    status: 'requested' | 'pending' | 'pickup' | 'in_transit' | 'delivered' | 'canceled';
+    trackingUrl?: string;
+    courierName?: string;
+    courierVehicle?: string;
+    courierPlate?: string;
+    requestedAt: string;
+    updatedAt: string;
+    deliveredAt?: string;
+  } | null;
+};
+
 export type DemoSettings = {
   simulationEnabled: boolean;
   automationEnabled: boolean;
@@ -83,6 +141,28 @@ export type DemoSettings = {
   inactivityHours: number;
   inactivityWarningMessage: string;
   inactivityClosingMessage: string;
+  ordersEnabled: boolean;
+  orderDeliveryEnabled: boolean;
+  orderPickupEnabled: boolean;
+  orderReceivedMessage: string;
+  orderConfirmedMessage: string;
+  orderCanceledMessage: string;
+  deliveryQuoteEnabled: boolean;
+  uberCustomerId: string;
+  uberClientId: string;
+  uberClientSecret: string;
+  uberClientSecretSet: boolean;
+  deliveryQuoteConfigured: boolean;
+  storeAddress: {
+    street: string;
+    number: string;
+    complement: string;
+    neighborhood: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    reference: string;
+  };
 };
 
 export type DemoNotification = {
@@ -91,8 +171,54 @@ export type DemoNotification = {
   title: string;
   body: string;
   chatId: string;
+  link?: string;
   readAt: string | null;
   createdAt: string;
+};
+
+export type DemoKnowledgeEvidence = {
+  chatId: string;
+  name: string;
+  question: string;
+  answer: string;
+  questionMessageId?: string;
+  answerMessageId?: string;
+};
+
+export type DemoKnowledgeSuggestion = {
+  title: string;
+  category: string;
+  alternativeQuestions: string[];
+  keywords: string[];
+  answer: string;
+  occurrences: number;
+  source: DemoKnowledgeEvidence;
+  evidence: DemoKnowledgeEvidence[];
+};
+
+export type DemoKnowledgeRun = {
+  id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  from: string;
+  to: string;
+  stats: {
+    totalChats: number;
+    eligibleChats: number;
+    scannedChats: number;
+    analyzedChats: number;
+    failedChats: number;
+    batches: number;
+    candidates: number;
+    truncated: boolean;
+    partial: boolean;
+  };
+  progress: { phase: string; processed: number; total: number };
+  suggestions: DemoKnowledgeSuggestion[];
+  dismissedTitles: string[];
+  error: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
 };
 
 export type DemoDashboard = {
@@ -159,7 +285,8 @@ const chatDefinitions: ChatDefinition[] = [
   {
     chatId: chatRafael,
     name: 'Rafael Souza',
-    state: 'AI',
+    state: 'WAITING_HUMAN',
+    handoffReason: 'Pedido aguardando confirmação',
     endsAt: NOW - 12 * MINUTE,
     gap: 6,
     lines: [
@@ -355,6 +482,192 @@ export const initialMessages: Record<string, DemoMessage[]> = Object.fromEntries
   chatDefinitions.map((definition) => [definition.chatId, toMessages(definition)]),
 );
 
+export const initialOrders: DemoOrder[] = [
+  {
+    _id: 'demo-order-1',
+    number: 101,
+    origin: 'whatsapp',
+    chatId: chatRafael,
+    contactName: 'Rafael Souza',
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Ração hipoalergênica 10,1 kg', quantity: '2', notes: '' }],
+    fulfillment: 'DELIVERY',
+    address: {
+      street: 'Rua das Acácias',
+      number: '120',
+      complement: 'Apto 4',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: 'Portão azul',
+    },
+    scheduleText: 'hoje até as 19h',
+    scheduledFor: null,
+    notes: 'Cliente autorizou deixar com o porteiro.',
+    summary:
+      'Itens: 2x Ração hipoalergênica 10,1 kg\nEntrega: Rua das Acácias, 120, Apto 4, Centro, Campo Grande/MS, CEP 79000-000, Referência: Portão azul\nQuando: hoje até as 19h\nObservações: Cliente autorizou deixar com o porteiro.',
+    quote: {
+      provider: 'uber',
+      externalId: 'demo-quote-1',
+      feeCents: 1250,
+      currency: 'BRL',
+      etaMinutes: 25,
+      expiresAt: new Date(Date.now() + 5 * MINUTE * 1000).toISOString(),
+      quotedAt: new Date(Date.now() - 2 * MINUTE * 1000).toISOString(),
+    },
+    createdAt: isoAgo(4 * MINUTE),
+    confirmedAt: null,
+    completedAt: null,
+    canceledAt: null,
+    cancelReason: null,
+  },
+  {
+    _id: 'demo-order-2',
+    number: 102,
+    origin: 'whatsapp',
+    chatId: chatAline,
+    contactName: 'Aline Prado',
+    status: 'CONFIRMED',
+    items: [{ description: 'Banho e tosa da Nina', quantity: '1', notes: 'Porte pequeno' }],
+    fulfillment: 'PICKUP',
+    address: {
+      street: '',
+      number: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      state: '',
+      postalCode: '',
+      reference: '',
+    },
+    scheduleText: 'quinta às 10h',
+    scheduledFor: null,
+    notes: '',
+    summary:
+      'Itens: 1x Banho e tosa da Nina (Porte pequeno)\nRetirada na loja\nQuando: quinta às 10h',
+    createdAt: isoAgo(9 * HOUR),
+    confirmedAt: isoAgo(8 * HOUR),
+    completedAt: null,
+    canceledAt: null,
+    cancelReason: null,
+  },
+  {
+    _id: 'demo-order-3',
+    number: 103,
+    origin: 'whatsapp',
+    chatId: chatThiago,
+    contactName: 'Thiago Lima',
+    status: 'CANCELED',
+    items: [{ description: 'Banho do Thor', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    address: {
+      street: '',
+      number: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      state: '',
+      postalCode: '',
+      reference: '',
+    },
+    scheduleText: 'sábado às 9h',
+    scheduledFor: null,
+    notes: '',
+    summary: 'Itens: 1x Banho do Thor\nRetirada na loja\nQuando: sábado às 9h',
+    createdAt: isoAgo(26 * HOUR),
+    confirmedAt: null,
+    completedAt: null,
+    canceledAt: isoAgo(25 * HOUR),
+    cancelReason: 'Sem estoque',
+  },
+  {
+    _id: 'demo-order-4',
+    number: 104,
+    origin: 'whatsapp',
+    chatId: chatCamila,
+    contactName: 'Camila Rocha',
+    status: 'COMPLETED',
+    items: [{ description: 'Ração premium 15 kg', quantity: '1', notes: '' }],
+    fulfillment: 'DELIVERY',
+    address: {
+      street: 'Rua das Palmeiras',
+      number: '45',
+      complement: '',
+      neighborhood: 'Jardim',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: '',
+    },
+    scheduleText: 'ontem às 18h',
+    scheduledFor: null,
+    notes: '',
+    summary:
+      'Itens: 1x Ração premium 15 kg\nEntrega: Rua das Palmeiras, 45, Jardim, Campo Grande/MS, CEP 79000-000\nQuando: ontem às 18h',
+    quote: {
+      provider: 'uber',
+      externalId: 'demo-quote-2',
+      feeCents: 1850,
+      currency: 'BRL',
+      etaMinutes: 35,
+      expiresAt: new Date(Date.now() - 20 * HOUR).toISOString(),
+      quotedAt: new Date(Date.now() - 22 * HOUR).toISOString(),
+    },
+    orderValueCents: 8900,
+    deliveryFeeCents: 1850,
+    totalCents: 10750,
+    packageWeightKg: 15,
+    paymentConfirmedAt: isoAgo(23 * HOUR),
+    delivery: {
+      provider: 'uber',
+      externalId: 'demo-delivery-2',
+      status: 'delivered',
+      trackingUrl: 'https://www.ubereats.com/orders/demo-delivery-2',
+      courierName: 'Carlos Souza',
+      courierVehicle: 'Honda CG 160',
+      courierPlate: 'ABC1D23',
+      requestedAt: isoAgo(22 * HOUR),
+      updatedAt: isoAgo(20 * HOUR),
+      deliveredAt: isoAgo(20 * HOUR),
+    },
+    createdAt: isoAgo(26 * HOUR),
+    confirmedAt: isoAgo(24 * HOUR),
+    completedAt: isoAgo(20 * HOUR),
+    canceledAt: null,
+    cancelReason: null,
+  },
+  {
+    _id: 'demo-order-5',
+    number: 105,
+    origin: 'whatsapp',
+    chatId: chatPatricia,
+    contactName: 'Patrícia Nunes',
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Consulta veterinária', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    address: {
+      street: '',
+      number: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      state: '',
+      postalCode: '',
+      reference: '',
+    },
+    scheduleText: 'amanhã às 14h',
+    scheduledFor: null,
+    notes: '',
+    summary: 'Itens: 1x Consulta veterinária\nRetirada na loja\nQuando: amanhã às 14h',
+    createdAt: isoAgo(30 * MINUTE),
+    confirmedAt: null,
+    completedAt: null,
+    canceledAt: null,
+    cancelReason: null,
+  },
+];
+
 export const initialCategories: DemoCategory[] = [
   'Atendimento',
   'Produtos e serviços',
@@ -532,9 +845,42 @@ export const initialSettings: DemoSettings = {
     'Ainda precisa de ajuda? Se não houver resposta, encerraremos este atendimento.',
   inactivityClosingMessage:
     'Encerramos este atendimento por inatividade. Envie uma nova mensagem se precisar.',
+  ordersEnabled: true,
+  orderDeliveryEnabled: true,
+  orderPickupEnabled: true,
+  orderReceivedMessage:
+    'Perfeito! Registrei seu pedido e enviei para um atendente confirmar. Ele responde por aqui.',
+  orderConfirmedMessage:
+    'Seu pedido foi confirmado pelo atendente. Em breve, seguimos com os detalhes por aqui.',
+  orderCanceledMessage: 'Seu pedido foi cancelado. Se precisar de algo, é só chamar por aqui.',
+  deliveryQuoteEnabled: true,
+  uberCustomerId: 'demo-customer',
+  uberClientId: 'demo-client',
+  uberClientSecret: '',
+  uberClientSecretSet: true,
+  deliveryQuoteConfigured: true,
+  storeAddress: {
+    street: 'Rua das Acácias',
+    number: '120',
+    complement: 'Loja',
+    neighborhood: 'Centro',
+    city: 'Campo Grande',
+    state: 'MS',
+    postalCode: '79000-000',
+    reference: 'Loja Pet Amigo',
+  },
 };
 
 export const initialNotifications: DemoNotification[] = [
+  {
+    id: 'demo-notification-0',
+    kind: 'order',
+    title: 'Novo pedido para confirmar',
+    body: 'Cliente Rafael Souza enviou um pedido. Abra o painel para revisar.',
+    chatId: chatRafael,
+    readAt: null,
+    createdAt: isoAgo(4 * MINUTE),
+  },
   {
     id: 'demo-notification-1',
     kind: 'handoff',

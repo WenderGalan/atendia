@@ -7,17 +7,23 @@ import {
   AnalyticsEvent,
   AutomationJob,
   Conversation,
+  CustomerAddress,
+  StandaloneDelivery,
   KnowledgeCategory,
+  KnowledgeSuggestionRun,
   KnowledgeTopic,
+  Order,
+  PushSubscription,
   Settings,
   Simulation,
   User,
+  UserNotification,
   WhatsappSession,
   userSettings,
   userSession,
-} from './models.js';
-import { ensureCategories } from './categories.js';
-import { waha } from './waha.js';
+} from './db/models.js';
+import { ensureCategories } from './services/categories.js';
+import { waha } from './integrations/waha.js';
 const command = process.argv[2];
 const rl = readline.createInterface({ input: stdin, output: stdout });
 async function ask(label: string) {
@@ -98,10 +104,16 @@ async function deleteUser() {
     AnalyticsEvent.deleteMany(filter),
     AutomationJob.deleteMany(filter),
     Conversation.deleteMany(filter),
+    CustomerAddress.deleteMany(filter),
+    StandaloneDelivery.deleteMany(filter),
     KnowledgeCategory.deleteMany(filter),
+    KnowledgeSuggestionRun.deleteMany(filter),
     KnowledgeTopic.deleteMany(filter),
+    Order.deleteMany(filter),
+    PushSubscription.deleteMany(filter),
     Settings.deleteMany(filter),
     Simulation.deleteMany(filter),
+    UserNotification.deleteMany(filter),
     WhatsappSession.deleteMany(filter),
   ]);
   await User.deleteOne({ _id: user._id });

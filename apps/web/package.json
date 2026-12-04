@@ -8,8 +8,9 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "vue": "^3.0.0",
-    "lucide-vue-next": "^0.468.0"
+    "chart.js": "^4.6.2",
+    "lucide-vue-next": "^0.468.0",
+    "vue": "^3.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

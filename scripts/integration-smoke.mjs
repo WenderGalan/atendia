@@ -10,6 +10,9 @@ import {
   WhatsappSession,
   Conversation,
   AutomationJob,
+  CustomerAddress,
+  StandaloneDelivery,
+  Order,
 } from '../apps/api/dist/models.js';
 const origin = config.WEB_ORIGIN;
 const password = 'TemporaryTestPassword123!';
@@ -117,6 +120,51 @@ try {
     saved.commandClose.join(',') !== '/encerrar,/finalizar'
   )
     throw new Error('Multiple commands not normalized');
+  const deliverySettings = await call('/settings', 'PUT', ca, {
+    ...saved,
+    deliveryQuoteEnabled: true,
+    uberCustomerId: 'customer-smoke',
+    uberClientId: 'client-smoke',
+    uberClientSecret: 'secret-smoke',
+    storeAddress: {
+      street: 'Rua da Loja',
+      number: '10',
+      complement: '',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: '',
+    },
+  });
+  if (!deliverySettings.ok) throw new Error('Delivery settings failed');
+  const deliverySaved = await (await call('/settings', 'GET', ca)).json();
+  if (
+    'uberClientSecret' in deliverySaved ||
+    !deliverySaved.uberClientSecretSet ||
+    !deliverySaved.deliveryQuoteConfigured
+  )
+    throw new Error('Uber client secret leaked or was not saved');
+  const incompleteStore = await call('/settings', 'PUT', ca, {
+    ...deliverySaved,
+    storeAddress: { ...deliverySaved.storeAddress, postalCode: '' },
+  });
+  if (!incompleteStore.ok) throw new Error('Incomplete store address rejected');
+  const incompleteSaved = await (await call('/settings', 'GET', ca)).json();
+  if (incompleteSaved.deliveryQuoteConfigured)
+    throw new Error('Uber quote configured without store postal code');
+  if (!(await call('/settings', 'PUT', ca, deliverySaved)).ok)
+    throw new Error('Store address could not be restored');
+
+  const deliveries = await call('/deliveries', 'GET', ca);
+  const deliveriesBody = await deliveries.json();
+  if (
+    !deliveries.ok ||
+    deliveriesBody.providers?.ninetyNine?.comingSoon !== true ||
+    deliveriesBody.providers?.uber?.configured !== true
+  )
+    throw new Error('Delivery providers payload failed');
+
   const conflict = await call('/settings', 'PUT', ca, { ...saved, commandClose: ['/pegar'] });
   if (conflict.status !== 400) throw new Error('Command conflict accepted');
   const emptyChats = await call('/conversations', 'GET', cb);
@@ -209,6 +257,265 @@ try {
   if (await Conversation.exists({ userId: b._id, chatId: unregisteredChat }))
     throw new Error('Takeover leaked across accounts');
 
+  const order = await Order.create({
+    userId: a._id,
+    conversationId: new mongoose.Types.ObjectId(),
+    chatId: '5511777777777@c.us',
+    draftId: `smoke-order-${Date.now()}`,
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Ração', quantity: '2', notes: '' }],
+    fulfillment: 'DELIVERY',
+    address: {
+      street: 'Rua A',
+      number: '10',
+      complement: '',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '',
+      reference: '',
+    },
+    scheduleText: 'hoje às 19h',
+    notes: '',
+    summary: 'Itens: 2x Ração\nEntrega: Rua A, 10, Centro, Campo Grande\nQuando: hoje às 19h',
+  });
+  const orderList = await call('/orders?status=AWAITING_REVIEW', 'GET', ca);
+  if (
+    !orderList.ok ||
+    !(await orderList.json()).items.some((item) => item._id === String(order._id))
+  )
+    throw new Error('Order list failed');
+  const orderListB = await call('/orders?status=AWAITING_REVIEW', 'GET', cb);
+  if ((await orderListB.json()).items.length) throw new Error('Order leaked across accounts');
+  const patchedOrder = await call(`/orders/${order._id}`, 'PATCH', ca, {
+    items: [{ description: 'Ração', quantity: '2', notes: 'sem sachê' }],
+    fulfillment: 'PICKUP',
+    address: {
+      street: 'Rua A',
+      number: '10',
+      complement: '',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '',
+      reference: '',
+    },
+    scheduleText: 'amanhã às 10h',
+    notes: 'Retirar na loja',
+  });
+  if (!patchedOrder.ok || (await patchedOrder.json()).fulfillment !== 'PICKUP')
+    throw new Error('Order update failed');
+  const confirmedOrder = await call(`/orders/${order._id}/confirm`, 'POST', ca, { notify: false });
+  const confirmedOrderBody = await confirmedOrder.json();
+  if (
+    !confirmedOrder.ok ||
+    confirmedOrderBody.order.status !== 'CONFIRMED' ||
+    confirmedOrderBody.noticeSent !== true
+  )
+    throw new Error('Order confirm failed ' + JSON.stringify(confirmedOrderBody));
+  const completedOrder = await call(`/orders/${order._id}/complete`, 'POST', ca);
+  const completedOrderBody = await completedOrder.json();
+  if (
+    !completedOrder.ok ||
+    completedOrderBody.order.status !== 'COMPLETED' ||
+    !completedOrderBody.order.completedAt
+  )
+    throw new Error('Order complete failed ' + JSON.stringify(completedOrderBody));
+
+  const secondOrder = await Order.create({
+    userId: a._id,
+    conversationId: new mongoose.Types.ObjectId(),
+    chatId: '5511666666666@c.us',
+    draftId: `smoke-order-cancel-${Date.now()}`,
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Banho', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    address: {},
+    scheduleText: 'sexta às 9h',
+    notes: '',
+    summary: 'Itens: 1x Banho\nRetirada na loja\nQuando: sexta às 9h',
+  });
+  const canceledOrder = await call(`/orders/${secondOrder._id}/cancel`, 'POST', ca, {
+    notify: false,
+    reason: 'Sem estoque',
+  });
+  const canceledOrderBody = await canceledOrder.json();
+  if (
+    !canceledOrder.ok ||
+    canceledOrderBody.order.status !== 'CANCELED' ||
+    canceledOrderBody.order.cancelReason !== 'Sem estoque' ||
+    canceledOrderBody.noticeSent !== true
+  )
+    throw new Error('Order cancel failed ' + JSON.stringify(canceledOrderBody));
+
+  const deleteResponse = await call(`/orders/${secondOrder._id}`, 'DELETE', ca);
+  if (!deleteResponse.ok || (await Order.findById(secondOrder._id)))
+    throw new Error('Order delete failed');
+
+  const resumeConversation = await Conversation.create({
+    userId: a._id,
+    chatId: '5511666666666@c.us',
+    state: 'WAITING_HUMAN',
+    handoffReason: 'Pedido aguardando confirmação',
+  });
+  const resumeOrder = await Order.create({
+    userId: a._id,
+    chatId: resumeConversation.chatId,
+    conversationId: resumeConversation._id,
+    draftId: `smoke-resume-${Date.now()}`,
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Teste', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    summary: 'Itens: 1x Teste\nRetirada na loja',
+    origin: 'whatsapp',
+  });
+  const resumeCancel = await call(`/orders/${resumeOrder._id}/cancel`, 'POST', ca, {
+    notify: false,
+    reason: 'Teste de retomada',
+  });
+  const resumedConversation = await Conversation.findById(resumeConversation._id);
+  if (!resumeCancel.ok || resumedConversation?.state !== 'AI')
+    throw new Error('Order cancel did not resume the conversation to AI');
+
+  const confirmConversation = await Conversation.create({
+    userId: a._id,
+    chatId: '5511777777777@c.us',
+    state: 'WAITING_HUMAN',
+    handoffReason: 'Pedido aguardando confirmação',
+  });
+  const confirmOrder = await Order.create({
+    userId: a._id,
+    chatId: confirmConversation.chatId,
+    conversationId: confirmConversation._id,
+    draftId: `smoke-confirm-resume-${Date.now()}`,
+    status: 'AWAITING_REVIEW',
+    items: [{ description: 'Teste', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    summary: 'Itens: 1x Teste\nRetirada na loja',
+    origin: 'whatsapp',
+  });
+  const confirmResponse = await call(`/orders/${confirmOrder._id}/confirm`, 'POST', ca, {
+    notify: false,
+  });
+  const confirmedConversation = await Conversation.findById(confirmConversation._id);
+  if (!confirmResponse.ok || confirmedConversation?.state !== 'AI')
+    throw new Error('Order confirm did not resume the conversation to AI');
+
+  const finalizeConversation = await Conversation.create({
+    userId: a._id,
+    chatId: '5511999999998@c.us',
+    state: 'WAITING_HUMAN',
+    handoffReason: 'Sem necessidade de atendimento',
+  });
+  const finalizeResponse = await call(
+    `/conversations/${encodeURIComponent(finalizeConversation.chatId)}/close`,
+    'POST',
+    ca,
+    { notify: false },
+  );
+  const finalizeBody = await finalizeResponse.json();
+  const finalizedConversation = await Conversation.findById(finalizeConversation._id);
+  if (
+    !finalizeResponse.ok ||
+    finalizeBody.state !== 'AI' ||
+    finalizedConversation?.state !== 'AI' ||
+    !finalizedConversation.closedAt
+  )
+    throw new Error('Finalize from WAITING_HUMAN did not close the conversation');
+
+  const inactivityConversation = await Conversation.create({
+    userId: a._id,
+    chatId: '5511555555555@c.us',
+    state: 'HUMAN',
+    inactivityStage: 'waiting_warning',
+    warningDueAt: new Date(),
+  });
+  const inactivityJob = await AutomationJob.create({
+    userId: a._id,
+    conversationId: inactivityConversation._id,
+    kind: 'inactivity_warning',
+    dueAt: new Date(Date.now() + 3600000),
+    status: 'pending',
+    dedupeKey: `smoke-inactivity-${Date.now()}`,
+    payload: { version: inactivityConversation.conversationVersion },
+  });
+  const settingsForInactivity = await (await call('/settings', 'GET', ca)).json();
+  const disableAutomation = await call('/settings', 'PUT', ca, {
+    ...settingsForInactivity,
+    automationEnabled: false,
+  });
+  if (!disableAutomation.ok) throw new Error('Disable automation failed');
+  const jobAfter = await AutomationJob.findById(inactivityJob._id);
+  const conversationAfter = await Conversation.findById(inactivityConversation._id);
+  if (jobAfter?.status !== 'cancelled' || conversationAfter?.inactivityStage !== 'none')
+    throw new Error('Inactivity jobs were not cancelled with automation off');
+
+  const blockedPaymentOrder = await Order.create({
+    userId: a._id,
+    conversationId: new mongoose.Types.ObjectId(),
+    chatId: '5511444444444@c.us',
+    draftId: `smoke-payment-blocked-${Date.now()}`,
+    status: 'CONFIRMED',
+    items: [{ description: 'Consulta', quantity: '1', notes: '' }],
+    fulfillment: 'PICKUP',
+    address: {},
+    scheduleText: 'amanhã às 9h',
+    notes: '',
+    summary: 'Itens: 1x Consulta\nRetirada na loja\nQuando: amanhã às 9h',
+    orderValueCents: 0,
+    deliveryFeeCents: 0,
+    totalCents: 0,
+  });
+  const blockedPayment = await call(`/orders/${blockedPaymentOrder._id}/payment`, 'POST', ca, {
+    orderValueCents: 0,
+  });
+  if (blockedPayment.status !== 400)
+    throw new Error('Zero-total payment was accepted ' + blockedPayment.status);
+
+  const deliveryOnlyOrder = await Order.create({
+    userId: a._id,
+    conversationId: new mongoose.Types.ObjectId(),
+    chatId: '5511333333333@c.us',
+    draftId: `smoke-payment-delivery-${Date.now()}`,
+    status: 'CONFIRMED',
+    items: [{ description: 'Ração', quantity: '1', notes: '' }],
+    fulfillment: 'DELIVERY',
+    address: {
+      street: 'Rua A',
+      number: '10',
+      complement: '',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: '',
+    },
+    scheduleText: 'amanhã às 10h',
+    notes: '',
+    summary:
+      'Itens: 1x Ração\nEntrega: Rua A, 10, Centro, Campo Grande/MS, CEP 79000-000\nQuando: amanhã às 10h',
+    orderValueCents: 0,
+    deliveryFeeCents: 1250,
+    totalCents: 1250,
+    quote: {
+      provider: 'uber',
+      externalId: `quote-payment-${Date.now()}`,
+      feeCents: 1250,
+      currency: 'BRL',
+      quotedAt: new Date().toISOString(),
+    },
+  });
+  const deliveryOnlyPayment = await call(`/orders/${deliveryOnlyOrder._id}/payment`, 'POST', ca, {
+    orderValueCents: 0,
+  });
+  const deliveryOnlyBody = await deliveryOnlyPayment.json();
+  if (
+    !deliveryOnlyPayment.ok ||
+    deliveryOnlyBody.order?.totalCents !== 1250 ||
+    !deliveryOnlyBody.order?.paymentConfirmedAt
+  )
+    throw new Error('Delivery-only payment failed ' + JSON.stringify(deliveryOnlyBody));
+
   const logout = await call('/auth/logout', 'POST', ca);
   if (!logout.ok) throw new Error('Logout failed ' + logout.status);
   const after = await call('/auth/me', 'GET', ca);
@@ -220,12 +527,21 @@ try {
       isolation: true,
       settingsCommands: true,
       envOnlyOpenRouter: true,
+      deliverySecretHidden: true,
       logoutRevoked: true,
       webhookDeduped: true,
       takeoverSerialized: true,
       httpTakeoverNoticeFailure: true,
       httpCloseNoticeFailure: true,
       takeoverWithoutMongoRecord: true,
+      orders: true,
+      orderCompleted: true,
+      orderDeleted: true,
+      paymentGuard: true,
+      cancelResumesAI: true,
+      confirmResumesAI: true,
+      closeFromWaiting: true,
+      inactivityStopped: true,
       health: await health.json(),
     }),
   );
@@ -239,6 +555,9 @@ try {
     WhatsappSession.deleteMany({ userId: { $in: ids } }),
     Conversation.deleteMany({ userId: { $in: ids } }),
     AutomationJob.deleteMany({ userId: { $in: ids } }),
+    CustomerAddress.deleteMany({ userId: { $in: ids } }),
+    StandaloneDelivery.deleteMany({ userId: { $in: ids } }),
+    Order.deleteMany({ userId: { $in: ids } }),
   ]);
   await mongoose.disconnect();
 }

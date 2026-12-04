@@ -9,6 +9,7 @@ import {
   Pencil,
   Trash2,
   LoaderCircle,
+  ChevronRight,
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import CategoryPicker from '@/components/knowledge/CategoryPicker.vue';
@@ -35,6 +36,7 @@ const {
   saveTopic,
   deleteTopic,
   openConversationModal,
+  conversationRunActive,
   cancelTopic,
 } = useAppContext();
 </script>
@@ -43,29 +45,50 @@ const {
   <section class="flex-1 overflow-auto p-5 lg:p-8">
     <div class="max-w-6xl mx-auto">
       <div class="knowledge-heading mb-7">
-        <div class="lg:hidden">
-          <h1 class="text-3xl font-extrabold">Conhecimento</h1>
-          <p class="text-slate-500 mt-1">Informações verificadas usadas nas respostas da IA.</p>
-        </div>
         <div class="knowledge-heading-actions">
-          <button class="btn btn-soft" type="button" @click="openDraftModal()">
-            <Sparkles :size="18" />
-            Criar rascunho com IA
+          <button
+            class="btn btn-soft"
+            type="button"
+            aria-label="Criar rascunho com IA"
+            @click="openDraftModal()"
+          >
+            <Sparkles :size="18" aria-hidden="true" />
+            <span class="knowledge-action-full">Criar rascunho com IA</span>
+            <span class="knowledge-action-short">Rascunho</span>
           </button>
           <button
             class="btn btn-soft"
             type="button"
+            aria-label="Sugerir pelas conversas"
             :disabled="!!topicForm"
             @click="openConversationModal"
           >
-            <MessageCircle :size="18" />
-            Sugerir pelas conversas
+            <MessageCircle :size="18" aria-hidden="true" />
+            <span class="knowledge-action-full">Sugerir pelas conversas</span>
+            <span class="knowledge-action-short">Sugerir</span>
           </button>
-          <button class="btn" type="button" @click="newTopic">
-            <Plus :size="18" />
-            Novo tópico
+          <button class="btn" type="button" aria-label="Novo tópico" @click="newTopic">
+            <Plus :size="18" aria-hidden="true" />
+            <span>Novo tópico</span>
           </button>
         </div>
+      </div>
+      <div v-if="conversationRunActive" class="panel knowledge-analysis-banner">
+        <span class="knowledge-analysis-icon" aria-hidden="true">
+          <LoaderCircle :size="18" class="spin" />
+        </span>
+        <span class="knowledge-analysis-copy" role="status">
+          <strong>Analisando conversas</strong>
+          <small>Você será avisado quando os tópicos estiverem prontos para revisar.</small>
+        </span>
+        <button
+          class="btn btn-soft btn-sm knowledge-analysis-action"
+          type="button"
+          @click="openConversationModal"
+        >
+          <ChevronRight :size="15" aria-hidden="true" />
+          Acompanhar
+        </button>
       </div>
       <div v-if="!topicForm">
         <div class="relative mb-4">
@@ -140,18 +163,20 @@ const {
           </p>
           <div v-else class="knowledge-item-actions">
             <button
-              class="text-action text-sm"
+              class="btn btn-soft btn-sm"
               type="button"
               :disabled="busy"
+              aria-label="Editar tópico"
               @click="editTopic(t)"
             >
               <Pencil :size="15" />
               Editar
             </button>
             <button
-              class="text-action text-sm danger-link"
+              class="btn btn-danger btn-sm"
               type="button"
               :disabled="busy"
+              aria-label="Excluir tópico"
               @click="deleteTopic(t)"
             >
               <Trash2 :size="15" />
@@ -174,6 +199,9 @@ const {
         </div>
         <div v-if="selectedSuggestion" class="suggestion-source">
           <b>Trechos da conversa: {{ selectedSuggestion.source.name }}</b>
+          <p v-if="selectedSuggestion.occurrences > 1">
+            Este tópico apareceu em {{ selectedSuggestion.occurrences }} conversas.
+          </p>
           <p>
             <strong>Cliente:</strong>
             {{ selectedSuggestion.source.question }}

@@ -2,9 +2,12 @@
 import {
   Bell,
   BellOff,
+  BookOpen,
   CheckCheck,
   LoaderCircle,
   MessageCircle,
+  Package,
+  Truck,
   Send,
   Trash2,
   X,
@@ -109,7 +112,12 @@ function timeLabel(value: string | Date | null | undefined) {
             type="button"
             @click="openNotification(item)"
           >
-            <span class="notification-item-icon"><MessageCircle :size="18" /></span>
+            <span class="notification-item-icon" :class="'kind-' + (item.kind || 'handoff')">
+              <Package v-if="item.kind === 'order'" :size="18" />
+              <Truck v-else-if="item.kind === 'delivery'" :size="18" />
+              <BookOpen v-else-if="item.kind === 'knowledge'" :size="18" />
+              <MessageCircle v-else :size="18" />
+            </span>
             <span class="notification-item-copy">
               <strong>{{ item.title }}</strong>
               <span>{{ item.body }}</span>

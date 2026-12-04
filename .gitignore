@@ -4,3 +4,8 @@ dist/
 .env.prod
 .DS_Store
 *.tsbuildinfo
+
+.tmp/
+test-results/
+playwright-report/
+blob-report/

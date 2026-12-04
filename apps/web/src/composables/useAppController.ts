@@ -1,7 +1,18 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { isPage, type Page } from '@/config/pages';
+import type { SettingsSection } from '@/config/settingsSections';
 import { useDictation } from '@/composables/useDictation';
 import { DEMO_MODE } from '@/demo/flag';
+import type {
+  DeliveryItem,
+  DeliveryProviders,
+  StandaloneDelivery,
+  Order,
+  OrderInput,
+  OrderStatus,
+} from '@/types/orders';
+import type { HomeOverview, ResultsPayload, ResultsPeriod } from '@/types/analytics';
+import type { OrderKnowledgeSuggestion } from '@/constants/orderKnowledgeTopics';
 import {
   attendantDayNames,
   orderedAttendantDays,
@@ -19,7 +30,17 @@ export function useAppController() {
     pushname?: string;
     picture?: string | null;
     lastMessage?: { body?: string; timestamp?: number };
-    conversation: { state: string; handoffReason?: string; assignedTo?: string };
+    conversation: {
+      state: string;
+      handoffReason?: string;
+      assignedTo?: string;
+      order?: {
+        _id: string;
+        status: OrderStatus;
+        summary: string;
+        createdAt: string;
+      } | null;
+    };
   };
 
   type Msg = {
@@ -33,20 +54,50 @@ export function useAppController() {
     hasMedia?: boolean;
   };
 
+  type KnowledgeEvidence = {
+    chatId: string;
+    name: string;
+    question: string;
+    answer: string;
+    questionMessageId?: string;
+    answerMessageId?: string;
+  };
+
   type TopicSuggestion = {
     title: string;
     category: string;
     alternativeQuestions: string[];
     keywords: string[];
     answer: string;
-    source: {
-      chatId: string;
-      name: string;
-      question: string;
-      answer: string;
-      questionMessageId?: string;
-      answerMessageId?: string;
+    occurrences: number;
+    source: KnowledgeEvidence;
+    evidence?: KnowledgeEvidence[];
+  };
+
+  type KnowledgeRunStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+  type KnowledgeRun = {
+    id: string;
+    status: KnowledgeRunStatus;
+    from: string;
+    to: string;
+    stats: {
+      totalChats: number;
+      eligibleChats: number;
+      scannedChats: number;
+      analyzedChats: number;
+      failedChats: number;
+      batches: number;
+      candidates: number;
+      truncated: boolean;
+      partial: boolean;
     };
+    progress: { phase: string; processed: number; total: number };
+    suggestions: TopicSuggestion[];
+    error: string;
+    createdAt: string | null;
+    startedAt: string | null;
+    finishedAt: string | null;
   };
 
   type Category = { _id: string; name: string; enabled?: boolean };
@@ -128,6 +179,37 @@ export function useAppController() {
   }
 
   const authHintKey = 'atendia.hasSession';
+  const navCacheKey = 'atendia.navFeatures';
+
+  function readNavCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(navCacheKey) || '{}');
+      return {
+        orders: raw.orders === true,
+        deliveries: raw.deliveries === true,
+      };
+    } catch {
+      return { orders: false, deliveries: false };
+    }
+  }
+
+  const cachedNav = readNavCache();
+  const navOrdersEnabled = ref(cachedNav.orders);
+  const navDeliveryEnabled = ref(cachedNav.deliveries);
+
+  function syncNavCache(data: any) {
+    navOrdersEnabled.value = !!data?.ordersEnabled;
+    navDeliveryEnabled.value = !!data?.deliveryQuoteEnabled;
+    try {
+      localStorage.setItem(
+        navCacheKey,
+        JSON.stringify({
+          orders: navOrdersEnabled.value,
+          deliveries: navDeliveryEnabled.value,
+        }),
+      );
+    } catch {}
+  }
 
   const composerInput = ref<HTMLTextAreaElement | null>(null);
 
@@ -174,6 +256,7 @@ export function useAppController() {
 
   const me = ref<any>(null),
     page = ref<Page>(pageFromHash()),
+    settingsSection = ref<SettingsSection>('connection'),
     login = ref(''),
     password = ref(''),
     showPassword = ref(false),
@@ -260,6 +343,36 @@ export function useAppController() {
     notificationsOpen = ref(false),
     notificationsLoading = ref(false);
 
+  const orders = ref<Order[]>([]),
+    ordersLoading = ref(false),
+    ordersError = ref(''),
+    ordersStatus = ref<OrderStatus | ''>(''),
+    ordersSearch = ref(''),
+    ordersCursor = ref<number | null>(0),
+    orderSavingId = ref(''),
+    orderNoticeDefault = ref(true),
+    deliveries = ref<DeliveryItem[]>([]),
+    deliveriesLoading = ref(false),
+    deliveriesError = ref(''),
+    deliveriesSearch = ref(''),
+    deliveriesStatusFilter = ref('all'),
+    deliveryProviders = ref<DeliveryProviders | null>(null),
+    standaloneDeliveries = ref<StandaloneDelivery[]>([]),
+    standaloneRefreshingId = ref(''),
+    homeOverview = ref<HomeOverview | null>(null),
+    homeLoading = ref(false),
+    homeError = ref(''),
+    results = ref<ResultsPayload | null>(null),
+    resultsLoading = ref(false),
+    resultsError = ref(''),
+    resultsPeriod = ref<ResultsPeriod>('7d');
+
+  let ordersRequest = 0,
+    ordersSearchTimer: ReturnType<typeof setTimeout> | undefined,
+    homeRequest = 0,
+    resultsRequest = 0,
+    homeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+
   function isIosDevice() {
     return (
       /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
@@ -317,25 +430,50 @@ export function useAppController() {
     current.resolve(confirmed);
   }
 
+  const localDateOnly = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate(),
+    ).padStart(2, '0')}`;
+  const localTodayDateOnly = () => localDateOnly(new Date());
+  const dateOnlyDaysAgo = (days: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() - days);
+    return localDateOnly(date);
+  };
+
   const conversationModalOpen = ref(false),
     conversationSuggestions = ref<TopicSuggestion[]>([]),
-    conversationLoading = ref(false),
+    conversationRun = ref<KnowledgeRun | null>(null),
+    conversationRunLoading = ref(false),
+    conversationStarting = ref(false),
     conversationError = ref(''),
-    conversationScanned = ref(false),
-    conversationWarning = ref(''),
-    conversationCount = ref(20),
-    conversationRequestedCount = ref(20),
-    conversationScannedCount = ref<number | null>(null),
+    conversationFrom = ref(dateOnlyDaysAgo(30)),
+    conversationTo = ref(localTodayDateOnly()),
+    conversationPeriodPreset = ref<'7' | '30' | '90' | 'all' | 'custom'>('30'),
     selectedSuggestion = ref<TopicSuggestion | null>(null);
 
-  let conversationRequest: AbortController | undefined;
+  let conversationPollTimer: ReturnType<typeof setInterval> | undefined;
+  let conversationRunRequest = 0;
+  let pendingKnowledgeRunId = '';
 
-  const validConversationCount = computed(
-    () =>
-      Number.isInteger(Number(conversationCount.value)) &&
-      Number(conversationCount.value) >= 1 &&
-      Number(conversationCount.value) <= 100,
+  const validConversationPeriod = computed(() => {
+    const from = conversationFrom.value;
+    const to = conversationTo.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return false;
+    return from >= '2000-01-01' && from <= to && to <= localTodayDateOnly();
+  });
+
+  const conversationRunActive = computed(
+    () => conversationRun.value?.status === 'queued' || conversationRun.value?.status === 'running',
   );
+
+  const conversationView = computed<'setup' | 'progress' | 'review' | 'failed'>(() => {
+    const run = conversationRun.value;
+    if (!run) return 'setup';
+    if (run.status === 'failed') return 'failed';
+    if (run.status === 'completed') return 'review';
+    return 'progress';
+  });
 
   type ToastKind = 'error' | 'warning' | 'success' | 'info';
 
@@ -653,6 +791,23 @@ export function useAppController() {
   async function openNotification(item: any) {
     await markNotificationRead(item);
     notificationsOpen.value = false;
+    if (item?.kind === 'order' && item?.chatId === '__simulation__') {
+      setPage('orders');
+      return;
+    }
+    if (item?.kind === 'delivery') {
+      setPage('deliveries');
+      return;
+    }
+    if (item?.kind === 'knowledge') {
+      const runId = knowledgeRunIdFromLink(item.link);
+      if (runId) await openConversationRun(runId);
+      else {
+        setPage('knowledge');
+        await openConversationModal();
+      }
+      return;
+    }
     if (item?.chatId) await openChatById(item.chatId);
   }
 
@@ -782,14 +937,49 @@ export function useAppController() {
     return chatId;
   }
 
+  function consumeKnowledgeFromUrl() {
+    const url = new URL(window.location.href);
+    const runId = url.searchParams.get('knowledge');
+    if (!runId) return '';
+    url.searchParams.delete('knowledge');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    return runId;
+  }
+
+  async function flushPendingKnowledgeRun() {
+    if (!pendingKnowledgeRunId || !me.value) return;
+    const runId = pendingKnowledgeRunId;
+    pendingKnowledgeRunId = '';
+    await openConversationRun(runId);
+  }
+
   function onServiceWorkerMessage(event: MessageEvent) {
-    if (event.data?.type !== 'open-chat' || !event.data.chatId) return;
+    if (event.data?.type !== 'open-chat') return;
+    let knowledgeRunId = '';
+    if (event.data.url) {
+      try {
+        knowledgeRunId =
+          new URL(String(event.data.url), window.location.origin).searchParams.get('knowledge') ||
+          '';
+      } catch {
+        knowledgeRunId = '';
+      }
+    }
+    if (knowledgeRunId) {
+      if (me.value) void openConversationRun(knowledgeRunId);
+      else pendingKnowledgeRunId = knowledgeRunId;
+      return;
+    }
+    if (!event.data.chatId) return;
     const chatId = String(event.data.chatId);
     if (me.value) void openChatById(chatId);
     else pendingChatId = chatId;
   }
 
   function setPage(value: Page, updateUrl = true) {
+    if (value === 'orders' && settings.value && !settings.value.ordersEnabled) value = 'home';
+    if (value === 'deliveries' && settings.value && !settings.value.deliveryQuoteEnabled)
+      value = 'home';
     page.value = value;
     if (updateUrl && window.location.hash !== `#${value}`)
       window.history.pushState(null, '', `#${value}`);
@@ -800,7 +990,33 @@ export function useAppController() {
       loadCategories().catch((e) => (error.value = e.message));
       loadTopics().catch((e) => (error.value = e.message));
     }
+    if (value === 'orders') loadOrders().catch(() => {});
+    if (value === 'deliveries') loadDeliveries().catch(() => {});
+    if (value === 'home') loadHomeOverview().catch(() => {});
+    if (value === 'results') loadResults().catch(() => {});
   }
+
+  watch(
+    () => settings.value?.ordersEnabled,
+    (enabled) => {
+      if (settings.value && !enabled && page.value === 'orders') setPage('home', false);
+    },
+  );
+
+  watch(
+    () => [settings.value?.ordersEnabled, settings.value?.deliveryQuoteEnabled],
+    () => {
+      if (page.value === 'home' && homeOverview.value) loadHomeOverview().catch(() => {});
+      if (page.value === 'results' && results.value) loadResults().catch(() => {});
+    },
+  );
+
+  watch(
+    () => settings.value?.deliveryQuoteEnabled,
+    (enabled) => {
+      if (settings.value && !enabled && page.value === 'deliveries') setPage('home', false);
+    },
+  );
 
   function scheduleChatSearch() {
     clearTimeout(searchTimer);
@@ -810,6 +1026,519 @@ export function useAppController() {
   function scheduleKnowledgeSearch() {
     clearTimeout(knowledgeTimer);
     knowledgeTimer = setTimeout(() => loadTopics().catch((e) => (error.value = e.message)), 500);
+  }
+
+  async function loadOrders(more = false) {
+    const request = ++ordersRequest;
+    ordersLoading.value = true;
+    ordersError.value = '';
+    try {
+      const q = new URLSearchParams({ cursor: String(more ? ordersCursor.value || 0 : 0) });
+      if (ordersStatus.value) q.set('status', ordersStatus.value);
+      const search = ordersSearch.value.trim();
+      if (search) q.set('search', search);
+      const data = await api('/orders?' + q);
+      if (request !== ordersRequest) return;
+      orders.value = more ? [...orders.value, ...data.items] : data.items;
+      ordersCursor.value = data.nextCursor;
+    } catch (e) {
+      if (request === ordersRequest) ordersError.value = (e as Error).message;
+    } finally {
+      if (request === ordersRequest) ordersLoading.value = false;
+    }
+  }
+
+  async function searchAddresses(query: string) {
+    const data = (await api(`/geocode?q=${encodeURIComponent(query)}`)) as {
+      items: {
+        label: string;
+        street: string;
+        number: string;
+        neighborhood: string;
+        city: string;
+        state: string;
+        postalCode: string;
+      }[];
+    };
+    return data.items;
+  }
+
+  async function loadDeliveries() {
+    deliveriesLoading.value = true;
+    deliveriesError.value = '';
+    try {
+      const data = (await api('/deliveries')) as {
+        items: DeliveryItem[];
+        standalone?: StandaloneDelivery[];
+        providers: DeliveryProviders;
+      };
+      deliveries.value = data.items;
+      standaloneDeliveries.value = data.standalone || [];
+      deliveryProviders.value = data.providers;
+    } catch (e) {
+      deliveriesError.value = (e as Error).message;
+    } finally {
+      deliveriesLoading.value = false;
+    }
+  }
+
+  async function loadHomeOverview() {
+    const request = ++homeRequest;
+    homeLoading.value = true;
+    homeError.value = '';
+    try {
+      const data = (await api('/home')) as HomeOverview;
+      if (request !== homeRequest) return;
+      homeOverview.value = data;
+      handoffCount.value = data.conversations.waiting;
+    } catch (e) {
+      if (request === homeRequest) homeError.value = (e as Error).message;
+    } finally {
+      if (request === homeRequest) homeLoading.value = false;
+    }
+  }
+
+  const resultsDayCount: Record<ResultsPeriod, number> = {
+    today: 1,
+    '7d': 7,
+    '30d': 30,
+    all: 0,
+  };
+
+  async function loadResults() {
+    const request = ++resultsRequest;
+    resultsLoading.value = true;
+    resultsError.value = '';
+    const period = resultsPeriod.value;
+    const now = new Date();
+    const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const from = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - resultsDayCount[period] + 1,
+    );
+    const query = new URLSearchParams({
+      to: to.toISOString(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    });
+    if (period === 'all') query.set('all', 'true');
+    else query.set('from', from.toISOString());
+    try {
+      const data = (await api(`/dashboard?${query}`)) as ResultsPayload;
+      if (request !== resultsRequest) return;
+      results.value = data;
+    } catch (e) {
+      if (request === resultsRequest) resultsError.value = (e as Error).message;
+    } finally {
+      if (request === resultsRequest) resultsLoading.value = false;
+    }
+  }
+
+  function setResultsPeriod(period: ResultsPeriod) {
+    if (resultsPeriod.value === period) return;
+    resultsPeriod.value = period;
+    results.value = null;
+    void loadResults();
+  }
+
+  function scheduleHomeRefresh() {
+    if (page.value !== 'home') return;
+    clearTimeout(homeRefreshTimer);
+    homeRefreshTimer = setTimeout(() => void loadHomeOverview(), 500);
+  }
+
+  function openWaitingConversations() {
+    filter.value = 'WAITING_HUMAN';
+    search.value = '';
+    setPage('inbox');
+    loadChats().catch(() => {});
+  }
+
+  function openOrdersToReview() {
+    ordersSearch.value = '';
+    ordersStatus.value = 'AWAITING_REVIEW';
+    setPage('orders');
+  }
+
+  function openOrders() {
+    ordersSearch.value = '';
+    ordersStatus.value = '';
+    setPage('orders');
+  }
+
+  function openDeliveries() {
+    deliveriesSearch.value = '';
+    deliveriesStatusFilter.value = 'all';
+    setPage('deliveries');
+  }
+
+  function openDeliverySearch(term: string | number) {
+    deliveriesStatusFilter.value = 'all';
+    deliveriesSearch.value = String(term ?? '').trim();
+    setPage('deliveries');
+  }
+
+  async function quoteStandaloneDelivery(address: Record<string, string>) {
+    const data = (await api('/delivery/quote', {
+      method: 'POST',
+      body: JSON.stringify({ address }),
+    })) as { quote: any };
+    return data.quote;
+  }
+
+  async function cancelStandaloneDelivery(delivery: StandaloneDelivery) {
+    const confirmed = await askConfirm({
+      title: 'Cancelar entrega',
+      message: `Cancelar a entrega de ${delivery.recipientName || 'destinatário'}? O histórico continuará disponível.`,
+      confirmLabel: 'Cancelar entrega',
+    });
+    if (!confirmed) return false;
+    standaloneRefreshingId.value = delivery._id;
+    try {
+      await api(`/deliveries/${encodeURIComponent(delivery._id)}/cancel`, {
+        method: 'POST',
+      });
+      await loadDeliveries();
+      showToast('success', 'Entrega cancelada.');
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      standaloneRefreshingId.value = '';
+    }
+  }
+
+  async function deleteStandaloneDelivery(delivery: StandaloneDelivery) {
+    const confirmed = await askConfirm({
+      title: 'Excluir entrega',
+      message: 'Excluir este histórico de entrega avulsa? Essa ação não pode ser desfeita.',
+      confirmLabel: 'Excluir',
+      danger: true,
+    });
+    if (!confirmed) return false;
+    standaloneRefreshingId.value = delivery._id;
+    try {
+      await api(`/deliveries/${encodeURIComponent(delivery._id)}`, { method: 'DELETE' });
+      await loadDeliveries();
+      showToast('success', 'Histórico de entrega excluído.');
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      standaloneRefreshingId.value = '';
+    }
+  }
+
+  async function cancelOrderDelivery(order: Order) {
+    if (!order.delivery) return false;
+    const confirmed = await askConfirm({
+      title: 'Cancelar entrega',
+      message:
+        'Cancelar a entrega deste pedido? O pedido continua confirmado para você tentar outra entrega.',
+      confirmLabel: 'Cancelar entrega',
+    });
+    if (!confirmed || orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/delivery/cancel`, {
+        method: 'POST',
+      });
+      showToast('success', 'Entrega do pedido cancelada.');
+      await loadOrders();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function refreshStandaloneDelivery(delivery: StandaloneDelivery) {
+    if (standaloneRefreshingId.value) return false;
+    standaloneRefreshingId.value = delivery._id;
+    try {
+      await api(`/deliveries/${encodeURIComponent(delivery._id)}/refresh`, {
+        method: 'POST',
+      });
+      await loadDeliveries();
+      showToast('success', 'Status da entrega atualizado.');
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      standaloneRefreshingId.value = '';
+    }
+  }
+
+  async function createStandaloneDelivery(input: {
+    address: Record<string, string>;
+    recipientName: string;
+    recipientPhone: string;
+    packageDescription: string;
+    packageQuantity: number;
+    weightKg: number;
+    dimensions: string;
+  }) {
+    const data = (await api('/deliveries', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, paymentConfirmed: true }),
+    })) as { delivery: StandaloneDelivery };
+    showToast('success', 'Entrega avulsa solicitada.');
+    await loadDeliveries();
+    return data.delivery;
+  }
+
+  function scheduleOrderSearch() {
+    clearTimeout(ordersSearchTimer);
+    ordersSearchTimer = setTimeout(() => loadOrders().catch(() => {}), 500);
+  }
+
+  function setOrdersStatus(status: OrderStatus | '') {
+    ordersStatus.value = status;
+    loadOrders().catch(() => {});
+  }
+
+  function openOrderSearch(term: string | number) {
+    ordersStatus.value = '';
+    ordersSearch.value = String(term ?? '').trim();
+    setPage('orders');
+  }
+
+  async function openOrderChat(order: Order) {
+    if (order.chatId === '__simulation__') {
+      setPage('inbox');
+      search.value = '';
+      filter.value = '';
+      const simulationChat = visibleChats.value.find((chat) => chat.simulation);
+      if (simulationChat) await selectChat(simulationChat);
+      else
+        showToast('warning', 'Ative a simulação nas configurações para abrir a conversa de teste.');
+      return;
+    }
+    await openChatById(order.chatId);
+  }
+
+  async function confirmOrder(
+    order: Order,
+    input: { notify: boolean; orderValueCents: number; paymentConfirmed: boolean },
+  ) {
+    if (orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      const result = await api(`/orders/${encodeURIComponent(order._id)}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      orderNoticeDefault.value = input.notify;
+      showToast(
+        result.noticeSent === false ? 'warning' : 'success',
+        result.noticeSent === false
+          ? 'Pedido confirmado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
+          : input.notify
+            ? 'Pedido confirmado e cliente avisado.'
+            : 'Pedido confirmado sem avisar o cliente.',
+      );
+      await loadOrders();
+      await loadChats();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function cancelOrder(order: Order, input: { notify: boolean; reason: string }) {
+    if (orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      const result = await api(`/orders/${encodeURIComponent(order._id)}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      orderNoticeDefault.value = input.notify;
+      showToast(
+        result.noticeSent === false ? 'warning' : 'success',
+        result.noticeSent === false
+          ? 'Pedido cancelado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
+          : input.notify
+            ? 'Pedido cancelado e cliente avisado.'
+            : 'Pedido cancelado sem avisar o cliente.',
+      );
+      await loadOrders();
+      await loadChats();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function completeOrder(order: Order) {
+    const confirmed = await askConfirm({
+      title: 'Finalizar pedido',
+      message:
+        'Marcar este pedido como finalizado? Ele continuará disponível para consulta. O cliente não recebe mensagem automática.',
+      confirmLabel: 'Finalizar pedido',
+    });
+    if (!confirmed || orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/complete`, { method: 'POST' });
+      showToast('success', 'Pedido finalizado.');
+      await loadOrders();
+      await loadChats();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  function orderMoney(cents: number) {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+      Math.max(0, cents) / 100,
+    );
+  }
+
+  async function confirmPayment(order: Order) {
+    const deliveryFee =
+      order.fulfillment === 'DELIVERY' ? order.deliveryFeeCents || order.quote?.feeCents || 0 : 0;
+    const total = (order.orderValueCents || 0) + deliveryFee;
+    if (total <= 0) {
+      showToast('error', 'Informe o valor do pedido antes de marcar o pagamento.');
+      return false;
+    }
+    const confirmed = await askConfirm({
+      title: 'Confirmar pagamento',
+      message: `Confirmar o pagamento de ${orderMoney(total)} para este pedido? Isso libera a solicitação de entrega.`,
+      confirmLabel: 'Confirmar pagamento',
+    });
+    if (!confirmed || orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/payment`, {
+        method: 'POST',
+        body: JSON.stringify({ orderValueCents: order.orderValueCents }),
+      });
+      showToast('success', 'Pagamento confirmado.');
+      await loadOrders();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function requestDelivery(order: Order, weightKg: number) {
+    if (!order.paymentConfirmedAt) {
+      showToast('error', 'Confirme o pagamento antes de solicitar a entrega.');
+      return false;
+    }
+    if (!order.quote) {
+      showToast('error', 'Calcule a entrega antes de solicitar.');
+      return false;
+    }
+    if (!weightKg || weightKg > 20) {
+      showToast('error', 'O peso deve ser de até 20 kg por volume.');
+      return false;
+    }
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/delivery`, {
+        method: 'POST',
+        body: JSON.stringify({ weightKg }),
+      });
+      showToast('success', 'Entrega solicitada.');
+      await loadOrders();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function refreshDelivery(order: Order) {
+    if (orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/delivery/refresh`, {
+        method: 'POST',
+      });
+      await loadOrders();
+      showToast('success', 'Status da entrega atualizado.');
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function quoteOrder(order: Order) {
+    if (orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}/quote`, { method: 'POST' });
+      showToast('success', 'Cotação de entrega atualizada.');
+      await loadOrders();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function deleteOrder(order: Order) {
+    if (orderSavingId.value) return false;
+    orderSavingId.value = order._id;
+    try {
+      await api(`/orders/${encodeURIComponent(order._id)}`, { method: 'DELETE' });
+      showToast('success', 'Pedido excluído.');
+      await loadOrders();
+      await loadChats();
+      return true;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return false;
+    } finally {
+      orderSavingId.value = '';
+    }
+  }
+
+  async function updateOrder(order: Order, input: OrderInput) {
+    if (orderSavingId.value) return null;
+    orderSavingId.value = order._id;
+    try {
+      const updated = await api(`/orders/${encodeURIComponent(order._id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+      orders.value = orders.value.map((item) => (item._id === order._id ? updated : item));
+      showToast('success', 'Pedido atualizado.');
+      return updated as Order;
+    } catch (e) {
+      showToast('error', (e as Error).message);
+      return null;
+    } finally {
+      orderSavingId.value = '';
+    }
   }
 
   function clearQr() {
@@ -857,6 +1586,7 @@ export function useAppController() {
       connectWs();
       startStatusTimer();
       await flushPendingChat();
+      await flushPendingKnowledgeRun();
     });
   }
 
@@ -868,22 +1598,27 @@ export function useAppController() {
       clearToasts();
       cancelDictation();
       await api('/auth/logout', { method: 'POST' });
-      conversationRequest?.abort();
-      conversationRequest = undefined;
+      conversationRunRequest++;
+      stopConversationPolling();
       conversationModalOpen.value = false;
       conversationSuggestions.value = [];
-      conversationScanned.value = false;
-      conversationLoading.value = false;
+      conversationRun.value = null;
+      conversationRunLoading.value = false;
+      conversationStarting.value = false;
       conversationError.value = '';
-      conversationWarning.value = '';
-      conversationCount.value = 20;
-      conversationScannedCount.value = null;
+      conversationFrom.value = dateOnlyDaysAgo(30);
+      conversationTo.value = localTodayDateOnly();
+      conversationPeriodPreset.value = '30';
       selectedSuggestion.value = null;
+      pendingKnowledgeRunId = '';
       ws?.close();
       clearQr();
       if (statusTimer) clearInterval(statusTimer);
       statusTimer = undefined;
       localStorage.removeItem(authHintKey);
+      localStorage.removeItem(navCacheKey);
+      navOrdersEnabled.value = false;
+      navDeliveryEnabled.value = false;
       me.value = null;
       selected.value = null;
       settings.value = null;
@@ -891,8 +1626,23 @@ export function useAppController() {
       clearSimulationImage();
       chats.value = [];
       messages.value = [];
+      handoffCount.value = 0;
       editor.value = '';
       categoryRows.value = [];
+      orders.value = [];
+      ordersCursor.value = null;
+      ordersError.value = '';
+      deliveries.value = [];
+      standaloneDeliveries.value = [];
+      deliveriesSearch.value = '';
+      deliveriesStatusFilter.value = 'all';
+      homeOverview.value = null;
+      homeError.value = '';
+      results.value = null;
+      resultsError.value = '';
+      resultsPeriod.value = '7d';
+      clearTimeout(ordersSearchTimer);
+      clearTimeout(homeRefreshTimer);
       menuOpen.value = false;
     } finally {
       signingOut.value = false;
@@ -919,6 +1669,10 @@ export function useAppController() {
     const failed = results.find((result) => result.status === 'rejected');
     if (failed?.status === 'rejected')
       error.value = String(failed.reason?.message || failed.reason);
+    if (page.value === 'orders' && settings.value?.ordersEnabled) void loadOrders();
+    if (page.value === 'deliveries' && settings.value?.deliveryQuoteEnabled) void loadDeliveries();
+    if (page.value === 'home') void loadHomeOverview();
+    if (page.value === 'results') void loadResults();
     void loadNotificationState();
   }
 
@@ -1089,6 +1843,7 @@ export function useAppController() {
       clearSimulationImage();
       simulationRole.value = 'customer';
       msgCursor.value = null;
+      void loadNotifications();
       showToast('success', 'Simulação limpa.');
     });
   }
@@ -1368,12 +2123,32 @@ export function useAppController() {
   }
 
   async function loadSettings() {
-    const data = await api('/settings');
+    let data;
+    try {
+      data = await api('/settings');
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      data = await api('/settings');
+    }
     data.commandAssume = commandLines(data.commandAssume, '/assumir');
     data.commandClose = commandLines(data.commandClose, '/encerrar');
     data.attendantSchedule = normalizeAttendantSchedule(data.attendantSchedule);
     data.attendantScheduleEnabled = !!data.attendantScheduleEnabled;
+    data.uberClientSecret = '';
+    data.uberWebhookSecret = '';
+    data.storeAddress = {
+      street: '',
+      number: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      state: '',
+      postalCode: '',
+      reference: '',
+      ...(data.storeAddress || {}),
+    };
     settings.value = data;
+    syncNavCache(data);
     await loadSimulation();
   }
 
@@ -1385,6 +2160,14 @@ export function useAppController() {
     );
     if (scheduleError.value) {
       showToast('error', scheduleError.value);
+      return;
+    }
+    if (
+      settings.value.ordersEnabled &&
+      !settings.value.orderDeliveryEnabled &&
+      !settings.value.orderPickupEnabled
+    ) {
+      showToast('error', 'Habilite entrega ou retirada para receber pedidos.');
       return;
     }
     await act(async () => {
@@ -1604,6 +2387,20 @@ export function useAppController() {
     void focusTopicTitle();
   }
 
+  function createSuggestedTopic(suggestion: OrderKnowledgeSuggestion) {
+    selectedSuggestion.value = null;
+    topicForm.value = {
+      title: suggestion.title,
+      categories: [...suggestion.categories],
+      alternativeQuestions: [...suggestion.questions],
+      keywords: [...suggestion.keywords],
+      answer: suggestion.answer,
+      enabled: true,
+    };
+    setPage('knowledge');
+    void focusTopicTitle();
+  }
+
   function editTopic(t: any) {
     selectedSuggestion.value = null;
     topicForm.value = {
@@ -1648,11 +2445,20 @@ export function useAppController() {
         }),
       });
       if (selectedSuggestion.value) {
+        const suggestion = selectedSuggestion.value;
+        const run = conversationRun.value;
         conversationSuggestions.value = conversationSuggestions.value.filter(
-          (item) => item !== selectedSuggestion.value,
+          (item) => item !== suggestion,
         );
         selectedSuggestion.value = null;
         conversationModalOpen.value = conversationSuggestions.value.length > 0;
+        if (run)
+          void api(`/knowledge/suggest-from-conversations/${encodeURIComponent(run.id)}/dismiss`, {
+            method: 'POST',
+            body: JSON.stringify({ title: suggestion.title }),
+          }).catch(() =>
+            showToast('warning', 'Tópico salvo, mas a sugestão não foi removida da análise.'),
+          );
       }
       topicForm.value = null;
       await loadTopics();
@@ -1700,54 +2506,180 @@ export function useAppController() {
     });
   }
 
-  function openConversationModal() {
+  function knowledgeRunIdFromLink(link?: string) {
+    if (!link) return '';
+    try {
+      return new URL(link, window.location.origin).searchParams.get('knowledge') || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function stopConversationPolling() {
+    if (conversationPollTimer) clearInterval(conversationPollTimer);
+    conversationPollTimer = undefined;
+  }
+
+  function applyConversationRun(run: KnowledgeRun | null) {
+    conversationRun.value = run;
+    conversationSuggestions.value = run?.status === 'completed' ? run.suggestions || [] : [];
+    if (run?.from && run?.to) {
+      conversationFrom.value = run.from;
+      conversationTo.value = run.to;
+    }
+    if (run && (run.status === 'queued' || run.status === 'running')) startConversationPolling();
+    else stopConversationPolling();
+  }
+
+  function startConversationPolling() {
+    stopConversationPolling();
+    conversationPollTimer = setInterval(() => void refreshConversationRun(), 4000);
+  }
+
+  async function refreshConversationRun() {
+    const current = conversationRun.value;
+    if (!current || (current.status !== 'queued' && current.status !== 'running')) {
+      stopConversationPolling();
+      return;
+    }
+    const token = ++conversationRunRequest;
+    try {
+      const data = await api(
+        `/knowledge/suggest-from-conversations/${encodeURIComponent(current.id)}`,
+      );
+      if (token !== conversationRunRequest) return;
+      applyConversationRun(data.run);
+    } catch (e) {
+      if (String((e as Error).message).includes('não encontrada')) {
+        stopConversationPolling();
+        conversationRun.value = null;
+        conversationSuggestions.value = [];
+        conversationError.value = (e as Error).message;
+      }
+      // Outros erros mantêm o polling: a notificação/WebSocket também atualizam a tela.
+    }
+  }
+
+  async function loadLatestConversationRun() {
+    const token = ++conversationRunRequest;
+    conversationRunLoading.value = true;
+    conversationError.value = '';
+    try {
+      const data = await api('/knowledge/suggest-from-conversations/latest');
+      if (token !== conversationRunRequest) return;
+      applyConversationRun(data.run || null);
+    } catch (e) {
+      if (token === conversationRunRequest) conversationError.value = (e as Error).message;
+    } finally {
+      if (token === conversationRunRequest) conversationRunLoading.value = false;
+    }
+  }
+
+  async function openConversationRun(runId: string) {
+    if (!runId) {
+      await openConversationModal();
+      return;
+    }
+    setPage('knowledge');
     conversationModalOpen.value = true;
+    conversationError.value = '';
+    const token = ++conversationRunRequest;
+    conversationRunLoading.value = true;
+    try {
+      const data = await api(`/knowledge/suggest-from-conversations/${encodeURIComponent(runId)}`);
+      if (token !== conversationRunRequest) return;
+      applyConversationRun(data.run);
+    } catch (e) {
+      if (token !== conversationRunRequest) return;
+      conversationRun.value = null;
+      conversationSuggestions.value = [];
+      conversationError.value = (e as Error).message;
+    } finally {
+      if (token === conversationRunRequest) conversationRunLoading.value = false;
+    }
+  }
+
+  async function openConversationModal() {
+    conversationModalOpen.value = true;
+    conversationError.value = '';
+    if (conversationRun.value && conversationRunActive.value) {
+      startConversationPolling();
+      return;
+    }
+    await loadLatestConversationRun();
   }
 
   function closeConversationModal() {
-    if (!conversationLoading.value) conversationModalOpen.value = false;
+    // A análise continua em segundo plano e notifica quando terminar.
+    conversationModalOpen.value = false;
   }
 
-  async function analyzeConversations() {
-    if (!validConversationCount.value) {
-      conversationError.value = 'Informe uma quantidade inteira entre 1 e 100 conversas.';
+  function setConversationPeriodPreset(preset: '7' | '30' | '90' | 'all' | 'custom') {
+    conversationPeriodPreset.value = preset;
+    if (preset === 'custom') return;
+    if (preset === 'all') {
+      conversationFrom.value = '2000-01-01';
+      conversationTo.value = localTodayDateOnly();
       return;
     }
-    const count = Number(conversationCount.value),
-      controller = new AbortController();
-    conversationRequest = controller;
-    conversationLoading.value = true;
-    conversationError.value = '';
-    conversationWarning.value = '';
-    conversationScanned.value = false;
-    conversationScannedCount.value = null;
+    conversationTo.value = localTodayDateOnly();
+    conversationFrom.value = dateOnlyDaysAgo(Number(preset));
+  }
+
+  function markConversationPeriodCustom() {
+    conversationPeriodPreset.value = 'custom';
+  }
+
+  function startNewConversationAnalysis(resetPeriod = true) {
+    stopConversationPolling();
+    conversationRun.value = null;
     conversationSuggestions.value = [];
+    conversationError.value = '';
+    if (resetPeriod) {
+      conversationPeriodPreset.value = '30';
+      conversationTo.value = localTodayDateOnly();
+      conversationFrom.value = dateOnlyDaysAgo(30);
+    }
+  }
+
+  function retryConversationAnalysis() {
+    startNewConversationAnalysis(false);
+  }
+
+  async function startConversationAnalysis() {
+    if (conversationStarting.value) return;
+    if (!validConversationPeriod.value) {
+      conversationError.value = 'Informe um período válido para analisar as conversas.';
+      return;
+    }
+    if (session.value?.status !== 'WORKING') {
+      conversationError.value = 'Conecte o WhatsApp para analisar as conversas.';
+      return;
+    }
+    if (!settings.value?.aiConfigured) {
+      conversationError.value = 'Configure a IA no servidor para analisar as conversas.';
+      return;
+    }
+    const token = ++conversationRunRequest;
+    conversationStarting.value = true;
+    conversationError.value = '';
     try {
       const data = await api('/knowledge/suggest-from-conversations', {
         method: 'POST',
-        body: JSON.stringify({ count }),
-        signal: controller.signal,
+        body: JSON.stringify({ from: conversationFrom.value, to: conversationTo.value }),
       });
-      if (controller.signal.aborted) return;
-      conversationRequestedCount.value = count;
-      conversationScannedCount.value = data.scannedChats;
-      conversationSuggestions.value = data.suggestions;
-      conversationScanned.value = true;
-      const warnings: string[] = [];
-      if (data.scannedChats < count)
-        warnings.push(
-          `Foram encontradas apenas ${data.scannedChats} conversas privadas entre as conversas consultadas.`,
-        );
-      if (data.failedChats || data.failedBatches)
-        warnings.push('Algumas conversas não puderam ser analisadas. Você pode tentar novamente.');
-      conversationWarning.value = warnings.join(' ');
+      if (token !== conversationRunRequest) return;
+      applyConversationRun(data.run);
+      showToast(
+        'info',
+        data.existing
+          ? 'Já existe uma análise em andamento. Você será avisado quando terminar.'
+          : 'Análise iniciada. Você será avisado quando terminar.',
+      );
     } catch (e) {
-      if (!controller.signal.aborted) conversationError.value = (e as Error).message;
+      if (token === conversationRunRequest) conversationError.value = (e as Error).message;
     } finally {
-      if (conversationRequest === controller) {
-        conversationRequest = undefined;
-        conversationLoading.value = false;
-      }
+      if (token === conversationRunRequest) conversationStarting.value = false;
     }
   }
 
@@ -1756,8 +2688,14 @@ export function useAppController() {
     conversationSuggestions.value = conversationSuggestions.value.filter(
       (suggestion) => suggestion !== item,
     );
-    if (conversationSuggestions.value.length < before)
-      showToast('info', 'Sugestão removida da lista.');
+    if (conversationSuggestions.value.length >= before) return;
+    const run = conversationRun.value;
+    if (run)
+      void api(`/knowledge/suggest-from-conversations/${encodeURIComponent(run.id)}/dismiss`, {
+        method: 'POST',
+        body: JSON.stringify({ title: item.title }),
+      }).catch(() => showToast('warning', 'Não foi possível salvar a remoção da sugestão.'));
+    showToast('info', 'Sugestão removida da lista.');
   }
 
   function reviewSuggestion(item: TopicSuggestion) {
@@ -1810,6 +2748,7 @@ export function useAppController() {
           title: raw.title || 'Atendimento solicitado',
           body: raw.body || '',
           chatId: raw.chatId || '',
+          link: raw.link || '',
           readAt: raw.readAt || null,
           createdAt: raw.createdAt || new Date().toISOString(),
         };
@@ -1817,6 +2756,29 @@ export function useAppController() {
           notifications.value = [item, ...notifications.value].slice(0, 30);
           unreadNotifications.value++;
         }
+        return;
+      }
+      if (msg.event === 'knowledge.analysis.updated') {
+        const raw = msg.data || {};
+        const current = conversationRun.value;
+        if (!current || current.id === String(raw.id)) applyConversationRun(raw);
+        return;
+      }
+      if (msg.event === 'delivery.updated') {
+        if (page.value === 'deliveries') loadDeliveries().catch(() => {});
+        if (page.value === 'orders') loadOrders().catch(() => {});
+        scheduleHomeRefresh();
+        return;
+      }
+      if (
+        msg.event === 'order.created' ||
+        msg.event === 'order.updated' ||
+        msg.event === 'order.deleted'
+      ) {
+        if (page.value === 'orders') loadOrders().catch(() => {});
+        if (page.value === 'deliveries') loadDeliveries().catch(() => {});
+        if (msg.event === 'order.deleted') loadChats().catch(() => {});
+        scheduleHomeRefresh();
         return;
       }
       if (
@@ -1830,9 +2792,16 @@ export function useAppController() {
           if (selected.value && msg.data.chatId === selected.value.chatId)
             loadMessages().catch(() => {});
         }, 350);
+        scheduleHomeRefresh();
         if (msg.event === 'handoff.requested') {
           handoffCount.value++;
-          showToast('warning', 'Uma conversa solicitou atendimento humano.');
+          const isOrder = msg.data?.kind === 'order';
+          showToast(
+            isOrder ? 'info' : 'warning',
+            isOrder
+              ? 'Novo pedido aguardando confirmação.'
+              : 'Uma conversa solicitou atendimento humano.',
+          );
         }
       }
     };
@@ -1869,6 +2838,7 @@ export function useAppController() {
 
   onMounted(async () => {
     pendingChatId = consumeChatFromUrl();
+    pendingKnowledgeRunId = consumeKnowledgeFromUrl();
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
     themeMedia.addEventListener('change', onSystemThemeChange);
@@ -1893,6 +2863,7 @@ export function useAppController() {
     connectWs();
     startStatusTimer();
     await flushPendingChat();
+    await flushPendingKnowledgeRun();
   });
 
   onUnmounted(() => {
@@ -1904,7 +2875,8 @@ export function useAppController() {
     window.removeEventListener('resize', syncViewportHeight);
     clearToasts();
     cancelDictation();
-    conversationRequest?.abort();
+    conversationRunRequest++;
+    stopConversationPolling();
     ws?.close();
     clearQr();
     if (statusTimer) clearInterval(statusTimer);
@@ -1995,6 +2967,7 @@ export function useAppController() {
     setThemeMode,
     me,
     page,
+    settingsSection,
     login,
     password,
     showPassword,
@@ -2014,6 +2987,8 @@ export function useAppController() {
     cursor,
     msgCursor,
     settings,
+    navOrdersEnabled,
+    navDeliveryEnabled,
     accountSaving,
     passwordSaving,
     session,
@@ -2041,16 +3016,19 @@ export function useAppController() {
     online,
     conversationModalOpen,
     conversationSuggestions,
-    conversationLoading,
+    conversationRun,
+    conversationRunLoading,
+    conversationStarting,
     conversationError,
-    conversationScanned,
-    conversationWarning,
-    conversationCount,
-    conversationRequestedCount,
-    conversationScannedCount,
+    conversationFrom,
+    conversationTo,
+    conversationPeriodPreset,
+    conversationRunActive,
+    conversationView,
     selectedSuggestion,
-    validConversationCount,
+    validConversationPeriod,
     toasts,
+    showToast,
     dismissToast,
     notificationsSupported,
     pushPermission,
@@ -2076,6 +3054,60 @@ export function useAppController() {
     sendTestNotification,
     openChatById,
     categories,
+    orders,
+    ordersLoading,
+    ordersError,
+    ordersStatus,
+    deliveries,
+    deliveriesLoading,
+    deliveriesError,
+    deliveriesSearch,
+    deliveriesStatusFilter,
+    deliveryProviders,
+    standaloneDeliveries,
+    standaloneRefreshingId,
+    loadDeliveries,
+    homeOverview,
+    homeLoading,
+    homeError,
+    loadHomeOverview,
+    results,
+    resultsLoading,
+    resultsError,
+    resultsPeriod,
+    loadResults,
+    setResultsPeriod,
+    openWaitingConversations,
+    openOrdersToReview,
+    openOrders,
+    openDeliveries,
+    openDeliverySearch,
+    refreshStandaloneDelivery,
+    cancelStandaloneDelivery,
+    deleteStandaloneDelivery,
+    cancelOrderDelivery,
+    searchAddresses,
+    quoteStandaloneDelivery,
+    createStandaloneDelivery,
+    ordersSearch,
+    ordersCursor,
+    orderSavingId,
+    orderNoticeDefault,
+    loadOrders,
+    scheduleOrderSearch,
+    setOrdersStatus,
+    openOrderChat,
+    openOrderSearch,
+    confirmOrder,
+    cancelOrder,
+    completeOrder,
+    deleteOrder,
+    quoteOrder,
+    confirmPayment,
+    requestDelivery,
+    refreshDelivery,
+    updateOrder,
+    formatWhatsappPhone,
     whatsappState,
     whatsappSidebarLabel,
     connectedPhone,
@@ -2129,6 +3161,7 @@ export function useAppController() {
     loadTopics,
     createTopicCategory,
     newTopic,
+    createSuggestedTopic,
     editTopic,
     openDraftModal,
     closeDraftModal,
@@ -2137,7 +3170,11 @@ export function useAppController() {
     generateDraft,
     openConversationModal,
     closeConversationModal,
-    analyzeConversations,
+    startConversationAnalysis,
+    startNewConversationAnalysis,
+    retryConversationAnalysis,
+    setConversationPeriodPreset,
+    markConversationPeriodCustom,
     removeSuggestion,
     reviewSuggestion,
     cancelTopic,

@@ -1,27 +1,48 @@
-export const pageIds = ['home', 'inbox', 'knowledge', 'settings', 'account'] as const;
+export const pageIds = [
+  'home',
+  'results',
+  'inbox',
+  'orders',
+  'deliveries',
+  'knowledge',
+  'settings',
+  'account',
+] as const;
 
 export type Page = (typeof pageIds)[number];
 
 export const pageMeta: Record<Page, { title: string; subtitle: string }> = {
   home: {
     title: 'Início',
-    subtitle: 'Acompanhe os atendimentos e chegue rápido ao que precisa.',
+    subtitle: 'O que precisa de atenção agora.',
+  },
+  results: {
+    title: 'Resultados',
+    subtitle: 'Atendimentos, pedidos e entregas.',
   },
   inbox: {
     title: 'Conversas',
-    subtitle: 'Acompanhe e responda os atendimentos do WhatsApp.',
+    subtitle: 'Acompanhe e responda o WhatsApp.',
+  },
+  orders: {
+    title: 'Pedidos',
+    subtitle: 'Acompanhe e confirme os pedidos da IA.',
+  },
+  deliveries: {
+    title: 'Entregas',
+    subtitle: 'Cotações, entregas de pedidos e avulsas.',
   },
   knowledge: {
     title: 'Conhecimento',
-    subtitle: 'Informações verificadas usadas nas respostas da IA.',
+    subtitle: 'Informações verificadas usadas pela IA.',
   },
   settings: {
     title: 'Configurações',
-    subtitle: 'Controle a conexão e as regras da automação.',
+    subtitle: 'Controle a conexão e a automação.',
   },
   account: {
     title: 'Minha conta',
-    subtitle: 'Edite seus dados de acesso e a segurança da conta.',
+    subtitle: 'Edite seus dados e a segurança da conta.',
   },
 };
 

@@ -3,8 +3,11 @@
 // mantendo o estado em memória. Nenhuma requisição sai do navegador.
 //
 // MANUTENÇÃO: sempre que uma rota, campo ou formato consumido pelo painel mudar
-// (useAppController.ts, HomePage.vue e componentes), atualize o handler correspondente aqui.
+// (useAppController.ts, HomePage.vue, ResultsPage.vue e componentes), atualize o handler correspondente aqui.
 
+import { renderOrderCanceledMessage } from '../utils/orderMessage';
+import { formatOrderItem } from '../utils/orderItems';
+import { formatOrderScheduledFor } from '../utils/orderSchedule';
 import {
   buildDashboard,
   cannedReply,
@@ -14,13 +17,17 @@ import {
   initialChats,
   initialMessages,
   initialNotifications,
+  initialOrders,
   initialSettings,
   initialTopics,
   withFooter,
   type DemoCategory,
   type DemoChat,
+  type DemoKnowledgeRun,
+  type DemoKnowledgeSuggestion,
   type DemoMessage,
   type DemoNotification,
+  type DemoOrder,
   type DemoSettings,
   type DemoTopic,
 } from './data';
@@ -70,7 +77,9 @@ const state = {
   ),
   topics: clone(initialTopics) as DemoTopic[],
   categories: clone(initialCategories) as DemoCategory[],
+  orders: clone(initialOrders) as DemoOrder[],
   notifications: clone(initialNotifications) as DemoNotification[],
+  knowledgeRuns: [] as DemoKnowledgeRun[],
   simulation: {
     items: [] as DemoMessage[],
     state: 'AI' as SimulationState,
@@ -100,12 +109,286 @@ const touchChat = (chat: DemoChat, body: string) => {
   chat.lastMessage = { body, timestamp: nowSeconds() };
 };
 
-const settingsPayload = () => ({
-  ...state.settings,
-  attendantTimeZone: 'America/Campo_Grande',
-  aiConfigured: true,
-  audioConfigured: true,
-  imageConfigured: true,
+const orderSummary = (order: DemoOrder) => {
+  const lines: string[] = [];
+  if (order.items.length)
+    lines.push(`Itens: ${order.items.map((item) => formatOrderItem(item)).join('; ')}`);
+  if (order.fulfillment === 'DELIVERY')
+    lines.push(
+      `Entrega: ${[
+        [order.address.street, order.address.number].filter(Boolean).join(', '),
+        order.address.neighborhood,
+        order.address.city,
+      ]
+        .filter(Boolean)
+        .join(', ')}`,
+    );
+  else lines.push('Retirada na loja');
+  if (order.scheduleText) {
+    const scheduledLabel = formatOrderScheduledFor(order.scheduledFor, 'America/Campo_Grande');
+    lines.push(`Quando: ${order.scheduleText}${scheduledLabel ? ` (${scheduledLabel})` : ''}`);
+  }
+  if (order.notes) lines.push(`Observações: ${order.notes}`);
+  return lines.join('\n');
+};
+
+const orderChatPayload = (chatId: string) => {
+  const order = state.orders.find((item) => item.chatId === chatId && item.status !== 'CANCELED');
+  return order
+    ? {
+        _id: order._id,
+        status: order.status,
+        summary: order.summary,
+        createdAt: order.createdAt,
+      }
+    : null;
+};
+
+const demoStandaloneDeliveries: any[] = [
+  {
+    _id: 'demo-delivery-1',
+    number: 5001,
+    provider: 'uber',
+    status: 'in_transit',
+    trackingUrl: 'https://www.ubereats.com/orders/demo',
+    courierName: 'Carlos M.',
+    courierVehicle: 'Moto',
+    courierPlate: 'ABC-1D23',
+    quote: {
+      provider: 'uber',
+      externalId: 'demo-standalone-quote-1',
+      feeCents: 980,
+      currency: 'BRL',
+      etaMinutes: 18,
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      quotedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+    },
+    recipientName: 'Marina Alves',
+    recipientPhone: '5567981112222',
+    packageDescription: 'Envelope com documentos',
+    packageQuantity: 1,
+    weightKg: 0.5,
+    dimensions: '30 × 20 × 5 cm',
+    dropoffAddress: {
+      street: 'Rua das Palmeiras',
+      number: '45',
+      complement: 'Sala 2',
+      neighborhood: 'Jardim América',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: 'Recepção',
+    },
+    createdAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+    requestedAt: new Date(Date.now() - 18 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+  },
+];
+
+const settingsPayload = () => {
+  const { uberClientSecret, ...rest } = state.settings;
+  return {
+    ...rest,
+    uberClientSecret: '',
+    uberClientSecretSet: state.settings.uberClientSecretSet || !!uberClientSecret,
+    attendantTimeZone: 'America/Campo_Grande',
+    aiConfigured: true,
+    audioConfigured: true,
+    imageConfigured: true,
+  };
+};
+
+const ACTIVE_DELIVERY_STATUSES = ['requested', 'pending', 'pickup', 'in_transit'];
+
+const demoDateKey = (value: string | Date, bucket: 'day' | 'month') => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  if (bucket === 'month') return `${year}-${month}`;
+  return `${year}-${month}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+const demoWithin = (value: string | Date | null | undefined, from: Date, to: Date) => {
+  if (!value) return false;
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) && time >= from.getTime() && time < to.getTime();
+};
+
+const resultsBounds = (query: URLSearchParams) => {
+  const all = query.get('all') === 'true';
+  const to = query.get('to') ? new Date(String(query.get('to'))) : new Date();
+  const from = all
+    ? new Date(0)
+    : query.get('from')
+      ? new Date(String(query.get('from')))
+      : new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000);
+  return { all, from, to, bucket: (all ? 'month' : 'day') as 'day' | 'month' };
+};
+
+const countSum = (rows: Map<string, number>) =>
+  [...rows.values()].reduce((total, value) => total + value, 0);
+
+const increment = (rows: Map<string, number>, key: string) => {
+  if (!key) return;
+  rows.set(key, (rows.get(key) || 0) + 1);
+};
+
+const orderPreview = (order: DemoOrder) => ({
+  _id: order._id,
+  number: order.number,
+  chatId: order.chatId,
+  contactName: order.contactName || '',
+  summary: order.summary || '',
+  scheduleText: order.scheduleText || '',
+  scheduledFor: order.scheduledFor || null,
+  fulfillment: order.fulfillment,
+  status: order.status,
+  totalCents: order.totalCents || 0,
+  createdAt: order.createdAt,
+});
+
+const demoHomeOverview = () => {
+  const ordersEnabled = state.settings.ordersEnabled;
+  const deliveriesEnabled = state.settings.deliveryQuoteEnabled;
+  const awaitingReview = state.orders.filter((order) => order.status === 'AWAITING_REVIEW');
+  const confirmed = state.orders.filter((order) => order.status === 'CONFIRMED');
+  const pending: Record<string, any>[] = [];
+  for (const order of state.orders) {
+    const status = order.delivery?.status;
+    if (!status || !ACTIVE_DELIVERY_STATUSES.includes(status)) continue;
+    pending.push({
+      key: `order-${order._id}`,
+      kind: 'order',
+      id: order._id,
+      number: order.number,
+      status,
+      customerName: order.contactName || '',
+      phone: order.chatId,
+      detail: String(order.summary || '').split('\n')[0] || '',
+      createdAt: order.createdAt,
+      updatedAt: order.delivery?.updatedAt || order.createdAt,
+    });
+  }
+  for (const delivery of demoStandaloneDeliveries) {
+    if (!ACTIVE_DELIVERY_STATUSES.includes(delivery.status)) continue;
+    pending.push({
+      key: `standalone-${delivery._id}`,
+      kind: 'standalone',
+      id: delivery._id,
+      number: delivery.number,
+      status: delivery.status,
+      customerName: delivery.recipientName || '',
+      phone: delivery.recipientPhone || '',
+      detail: delivery.packageDescription || '',
+      createdAt: delivery.createdAt || delivery.requestedAt,
+      updatedAt: delivery.updatedAt || delivery.createdAt,
+    });
+  }
+  pending.sort((left, right) =>
+    String(right.updatedAt || right.createdAt).localeCompare(
+      String(left.updatedAt || left.createdAt),
+    ),
+  );
+  return {
+    conversations: {
+      waiting: state.chats.filter((chat) => chat.conversation.state === 'WAITING_HUMAN').length,
+    },
+    orders: ordersEnabled
+      ? {
+          awaitingReview: awaitingReview.length,
+          confirmed: confirmed.length,
+          toReview: [...awaitingReview]
+            .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+            .slice(0, 4)
+            .map(orderPreview),
+          toDispatch: [...confirmed]
+            .sort((left, right) =>
+              String(left.scheduledFor || left.createdAt).localeCompare(
+                String(right.scheduledFor || right.createdAt),
+              ),
+            )
+            .slice(0, 4)
+            .map(orderPreview),
+        }
+      : null,
+    deliveries: deliveriesEnabled ? { active: pending.length, pending: pending.slice(0, 4) } : null,
+  };
+};
+
+const demoOrderResults = (query: URLSearchParams) => {
+  const { from, to, bucket } = resultsBounds(query);
+  const received = new Map<string, number>();
+  const completed = new Map<string, number>();
+  let canceled = 0;
+  for (const order of state.orders) {
+    if (demoWithin(order.createdAt, from, to))
+      increment(received, demoDateKey(order.createdAt, bucket));
+    if (demoWithin(order.completedAt, from, to))
+      increment(completed, demoDateKey(order.completedAt as string, bucket));
+    if (demoWithin(order.canceledAt, from, to)) canceled++;
+  }
+  const daily = new Map<string, { date: string; received: number; completed: number }>();
+  for (const [date, count] of received)
+    daily.set(date, { date, received: count, completed: daily.get(date)?.completed || 0 });
+  for (const [date, count] of completed) {
+    const entry = daily.get(date) || { date, received: 0, completed: 0 };
+    entry.completed = count;
+    daily.set(date, entry);
+  }
+  return {
+    received: countSum(received),
+    completed: countSum(completed),
+    canceled,
+    awaitingReview: state.orders.filter((order) => order.status === 'AWAITING_REVIEW').length,
+    confirmed: state.orders.filter((order) => order.status === 'CONFIRMED').length,
+    daily: [...daily.values()].sort((left, right) => left.date.localeCompare(right.date)),
+  };
+};
+
+const demoDeliveryResults = (query: URLSearchParams) => {
+  const { from, to, bucket } = resultsBounds(query);
+  const daily = new Map<string, number>();
+  let completed = 0;
+  let canceled = 0;
+  let active = 0;
+  for (const order of state.orders) {
+    const delivery = order.delivery;
+    if (delivery?.status === 'delivered') {
+      const deliveredAt = delivery.deliveredAt || order.completedAt;
+      if (demoWithin(deliveredAt, from, to)) {
+        completed++;
+        increment(daily, demoDateKey(deliveredAt as string, bucket));
+      }
+    }
+    if (delivery?.status === 'canceled' && demoWithin(delivery.updatedAt, from, to)) canceled++;
+    if (delivery && ACTIVE_DELIVERY_STATUSES.includes(delivery.status)) active++;
+  }
+  for (const delivery of demoStandaloneDeliveries) {
+    if (delivery.status === 'delivered') {
+      const deliveredAt = delivery.deliveredAt || delivery.updatedAt;
+      if (demoWithin(deliveredAt, from, to)) {
+        completed++;
+        increment(daily, demoDateKey(deliveredAt as string, bucket));
+      }
+    }
+    if (delivery.status === 'canceled' && demoWithin(delivery.updatedAt, from, to)) canceled++;
+    if (ACTIVE_DELIVERY_STATUSES.includes(delivery.status)) active++;
+  }
+  return {
+    completed,
+    canceled,
+    active,
+    daily: [...daily.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([date, count]) => ({ date, completed: count })),
+  };
+};
+
+const demoKnowledgeResults = () => ({
+  topics: state.topics.length,
+  topicsEnabled: state.topics.filter((topic) => topic.enabled).length,
+  categories: state.categories.length,
 });
 
 const notificationsPayload = () => ({
@@ -214,6 +497,89 @@ const suggestionSeed: {
   },
 ];
 
+const localDateOnly = (date = new Date()) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+
+const demoKnowledgeSuggestions = (): DemoKnowledgeSuggestion[] =>
+  suggestionSeed.map(({ chatId, question, ...suggestion }) => {
+    const name = chatById(chatId)?.name || 'Conversa';
+    const evidence = {
+      chatId,
+      name,
+      question,
+      answer: 'Resposta enviada pela conta nessa conversa.',
+    };
+    return {
+      ...suggestion,
+      occurrences: 1,
+      source: evidence,
+      evidence: [evidence],
+    };
+  });
+
+const knowledgeRunPayload = (run: DemoKnowledgeRun) => ({
+  id: run.id,
+  status: run.status,
+  from: run.from,
+  to: run.to,
+  stats: { ...run.stats },
+  progress: { ...run.progress },
+  suggestions:
+    run.status === 'completed'
+      ? run.suggestions.filter(
+          (suggestion) => !run.dismissedTitles.includes(categoryKey(suggestion.title)),
+        )
+      : [],
+  error: run.error,
+  createdAt: run.createdAt,
+  startedAt: run.startedAt,
+  finishedAt: run.finishedAt,
+});
+
+const completeDemoKnowledgeRun = (run: DemoKnowledgeRun) => {
+  if (run.status !== 'running') return;
+  const suggestions = demoKnowledgeSuggestions();
+  const analyzedChats = Math.max(1, Math.min(state.chats.length, 24));
+  run.status = 'completed';
+  run.finishedAt = nowIso();
+  run.stats = {
+    ...run.stats,
+    totalChats: state.chats.length,
+    eligibleChats: state.chats.length,
+    scannedChats: Math.min(state.chats.length, 24),
+    analyzedChats,
+    failedChats: 0,
+    batches: 3,
+    candidates: suggestions.length,
+    truncated: false,
+    partial: false,
+  };
+  run.progress = { phase: 'done', processed: 3, total: 3 };
+  run.suggestions = suggestions;
+  const periodLabel = `${run.from.split('-').reverse().join('/')} a ${run.to
+    .split('-')
+    .reverse()
+    .join('/')}`;
+  const count = suggestions.length;
+  state.notifications = [
+    {
+      id: uid('notification'),
+      kind: 'knowledge',
+      title: count ? 'Sugestões de tópicos prontas' : 'Análise das conversas concluída',
+      body: count
+        ? `Analisamos ${analyzedChats} conversas entre ${periodLabel} e encontramos ${count} tópicos para revisar.`
+        : `Nenhum tópico com resposta clara foi encontrado entre ${periodLabel}.`,
+      chatId: '',
+      link: `/?knowledge=${run.id}#knowledge`,
+      readAt: null,
+      createdAt: nowIso(),
+    },
+    ...state.notifications,
+  ].slice(0, 30);
+};
+
 const routes: Route[] = [
   // Autenticação
   {
@@ -265,13 +631,25 @@ const routes: Route[] = [
   // Indicadores
   {
     method: 'GET',
+    path: /^\/home$/,
+    handler: () => demoHomeOverview(),
+  },
+  {
+    method: 'GET',
     path: /^\/dashboard$/,
-    handler: ({ query }) =>
-      buildDashboard({
+    handler: ({ query }) => {
+      const dashboard = buildDashboard({
         from: query.get('from') || undefined,
         to: query.get('to') || nowIso(),
         all: query.get('all') === 'true',
-      }),
+      });
+      return {
+        ...dashboard,
+        orders: state.settings.ordersEnabled ? demoOrderResults(query) : null,
+        deliveries: state.settings.deliveryQuoteEnabled ? demoDeliveryResults(query) : null,
+        knowledge: demoKnowledgeResults(),
+      };
+    },
   },
 
   // Notificações
@@ -449,7 +827,13 @@ const routes: Route[] = [
         .filter((chat) => !filter || chat.conversation.state === filter)
         .sort((a, b) => (b.lastMessage?.timestamp || 0) - (a.lastMessage?.timestamp || 0));
       const page = items.slice(cursor, cursor + 20);
-      return { items: page, nextCursor: cursor + 20 < items.length ? cursor + 20 : null };
+      return {
+        items: page.map((chat) => ({
+          ...chat,
+          conversation: { ...chat.conversation, order: orderChatPayload(chat.chatId) },
+        })),
+        nextCursor: cursor + 20 < items.length ? cursor + 20 : null,
+      };
     },
   },
   {
@@ -531,6 +915,433 @@ const routes: Route[] = [
             ? withFooter(state.settings.handoffMessage, footer())
             : withFooter(reply.message, footer()),
       };
+    },
+  },
+
+  // Pedidos
+  {
+    method: 'GET',
+    path: /^\/orders$/,
+    handler: ({ query }) => {
+      const status = query.get('status') || '';
+      if (status && !['AWAITING_REVIEW', 'CONFIRMED', 'COMPLETED', 'CANCELED'].includes(status))
+        return fail('Filtro inválido.', 400);
+      const search = (query.get('search') || '')
+        .trim()
+        .replace(/^#/, '')
+        .toLocaleLowerCase('pt-BR');
+      const cursor = Math.max(0, Number(query.get('cursor') || 0) || 0);
+      const items = state.orders
+        .filter((order) => !status || order.status === status)
+        .filter(
+          (order) =>
+            !search ||
+            [
+              order._id,
+              order.number ? String(order.number) : '',
+              order.contactName || '',
+              order.chatId,
+              order.summary,
+              ...order.items.map((item) => item.description),
+              order.address.street,
+              order.address.number,
+              order.address.neighborhood,
+              order.address.city,
+            ]
+              .join(' ')
+              .toLocaleLowerCase('pt-BR')
+              .includes(search),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const pageSize = 10;
+      const page = items.slice(cursor, cursor + pageSize);
+      return {
+        items: page,
+        nextCursor: cursor + pageSize < items.length ? cursor + pageSize : null,
+      };
+    },
+  },
+  {
+    method: 'PATCH',
+    path: /^\/orders\/([^/]+)$/,
+    handler: ({ params, body }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'AWAITING_REVIEW')
+        return fail('Pedido não encontrado ou já revisado', 409);
+      const items = Array.isArray(body.items)
+        ? body.items
+            .map((item: any) => ({
+              description: String(item?.description || '').trim(),
+              quantity: String(item?.quantity || '').trim(),
+              notes: String(item?.notes || '').trim(),
+            }))
+            .filter((item: any) => item.description)
+        : [];
+      if (!items.length) return fail('Informe ao menos um item.', 400);
+      const fulfillment =
+        body.fulfillment === 'DELIVERY'
+          ? 'DELIVERY'
+          : body.fulfillment === 'PICKUP'
+            ? 'PICKUP'
+            : null;
+      if (!fulfillment) return fail('Modalidade inválida.', 400);
+      const scheduleText = String(body.scheduleText || '').trim();
+      if (!scheduleText) return fail('Informe quando o cliente quer receber ou retirar.', 400);
+      const address = { ...order.address, ...(body.address || {}) };
+      if (
+        fulfillment === 'DELIVERY' &&
+        [address.street, address.number, address.neighborhood, address.city].some(
+          (value) => !String(value || '').trim(),
+        )
+      )
+        return fail('Informe rua, número, bairro e cidade para a entrega.', 400);
+      order.items = items;
+      order.fulfillment = fulfillment;
+      order.address = address;
+      if (order.scheduleText !== scheduleText) order.scheduledFor = null;
+      order.scheduleText = scheduleText;
+      order.notes = String(body.notes || '').trim();
+      order.summary = orderSummary(order);
+      return order;
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/confirm$/,
+    handler: ({ params, body }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'AWAITING_REVIEW')
+        return fail('Pedido não encontrado ou já revisado', 409);
+      order.status = 'CONFIRMED';
+      order.confirmedAt = nowIso();
+      order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
+      order.deliveryFeeCents = order.fulfillment === 'DELIVERY' ? order.quote?.feeCents || 0 : 0;
+      order.totalCents = order.orderValueCents + order.deliveryFeeCents;
+      if (body.paymentConfirmed && order.totalCents <= 0)
+        return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
+      if (body.paymentConfirmed) order.paymentConfirmedAt = nowIso();
+      const notify = body.notify !== false;
+      if (notify) {
+        const chat = chatById(order.chatId);
+        const text = state.settings.orderConfirmedMessage.trim();
+        if (chat && text) {
+          const history = state.messages.get(chat.chatId) || [];
+          state.messages.set(chat.chatId, [
+            ...history,
+            {
+              id: uid('message'),
+              body: withFooter(text, footer()),
+              fromMe: true,
+              timestamp: nowSeconds(),
+              type: 'chat',
+            },
+          ]);
+          touchChat(chat, text);
+        }
+      }
+      const orderChat = chatById(order.chatId);
+      if (orderChat?.conversation.state === 'WAITING_HUMAN') {
+        orderChat.conversation.state = 'AI';
+        delete orderChat.conversation.handoffReason;
+      }
+      return { order, noticeSent: true };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/cancel$/,
+    handler: ({ params, body }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'AWAITING_REVIEW')
+        return fail('Pedido não encontrado ou já revisado', 409);
+      order.status = 'CANCELED';
+      order.canceledAt = nowIso();
+      order.cancelReason = String(body.reason || '').trim();
+      const notify = body.notify !== false;
+      let noticeSent = true;
+      if (notify) {
+        if (order.origin === 'simulation') noticeSent = false;
+        else {
+          const chat = chatById(order.chatId);
+          const text = renderOrderCanceledMessage(
+            state.settings.orderCanceledMessage,
+            order.cancelReason || '',
+          );
+          if (!chat || !text) noticeSent = false;
+          else {
+            const history = state.messages.get(chat.chatId) || [];
+            state.messages.set(chat.chatId, [
+              ...history,
+              {
+                id: uid('message'),
+                body: withFooter(text, footer()),
+                fromMe: true,
+                timestamp: nowSeconds(),
+                type: 'chat',
+              },
+            ]);
+            touchChat(chat, text);
+          }
+        }
+      }
+      const orderChat = chatById(order.chatId);
+      if (orderChat?.conversation.state === 'WAITING_HUMAN') {
+        orderChat.conversation.state = 'AI';
+        delete orderChat.conversation.handoffReason;
+      }
+      return { order, noticeSent };
+    },
+  },
+
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/quote$/,
+    handler: ({ params }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.fulfillment !== 'DELIVERY')
+        return fail('Pedido de entrega não encontrado', 409);
+      if (!state.settings.deliveryQuoteEnabled) return fail('Cotação de entrega desabilitada', 409);
+      const quote = {
+        provider: 'uber' as const,
+        externalId: `demo-quote-${Date.now()}`,
+        feeCents: 1250,
+        currency: 'BRL',
+        etaMinutes: 25,
+        expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        quotedAt: new Date().toISOString(),
+      };
+      order.quote = quote;
+      return { order, quote };
+    },
+  },
+  {
+    method: 'GET',
+    path: /^\/geocode$/,
+    handler: ({ query }) => ({
+      items: [
+        {
+          label: 'Rua das Acácias, 120, Centro, Campo Grande - MS',
+          street: 'Rua das Acácias',
+          number: '120',
+          neighborhood: 'Centro',
+          city: 'Campo Grande',
+          state: 'MS',
+          postalCode: '79000-000',
+        },
+      ].filter((item) =>
+        item.label
+          .toLocaleLowerCase('pt-BR')
+          .includes((query.get('q') || '').toLocaleLowerCase('pt-BR')),
+      ),
+    }),
+  },
+  {
+    method: 'POST',
+    path: /^\/delivery\/quote$/,
+    handler: () => ({
+      quote: {
+        provider: 'uber',
+        externalId: `demo-quote-${Date.now()}`,
+        feeCents: 1250,
+        currency: 'BRL',
+        etaMinutes: 25,
+        expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        quotedAt: new Date().toISOString(),
+      },
+    }),
+  },
+  {
+    method: 'POST',
+    path: /^\/deliveries\/([^/]+)\/cancel$/,
+    handler: ({ params }) => {
+      const delivery = demoStandaloneDeliveries.find((item) => item._id === params[0]);
+      if (!delivery) return fail('Entrega não encontrada', 404);
+      if (!['requested', 'pending', 'pickup', 'in_transit'].includes(delivery.status))
+        return fail('Não há entrega ativa para cancelar', 409);
+      delivery.status = 'canceled';
+      delivery.updatedAt = nowIso();
+      return { delivery };
+    },
+  },
+  {
+    method: 'DELETE',
+    path: /^\/deliveries\/([^/]+)$/,
+    handler: ({ params }) => {
+      const index = demoStandaloneDeliveries.findIndex((item) => item._id === params[0]);
+      if (index < 0) return fail('Entrega não encontrada', 404);
+      if (!['delivered', 'canceled'].includes(demoStandaloneDeliveries[index].status))
+        return fail('Cancele a entrega antes de excluir o histórico', 409);
+      demoStandaloneDeliveries.splice(index, 1);
+      return { ok: true };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/deliveries\/([^/]+)\/refresh$/,
+    handler: ({ params }) => {
+      const delivery = demoStandaloneDeliveries.find((item) => item._id === params[0]);
+      if (!delivery) return fail('Entrega não encontrada', 404);
+      delivery.status = 'delivered';
+      delivery.deliveredAt = nowIso();
+      delivery.updatedAt = nowIso();
+      return { delivery };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/deliveries$/,
+    handler: ({ body }) => {
+      if (!state.settings.deliveryQuoteEnabled) return fail('Cotação de entrega desabilitada', 409);
+      if (!body.paymentConfirmed) return fail('Confirme o pagamento antes de solicitar', 409);
+      if (!String(body.recipientName || '').trim())
+        return fail('Informe o nome do destinatário', 400);
+      if (!String(body.packageDescription || '').trim()) return fail('Descreva o pacote', 400);
+      const weight = Number(body.weightKg);
+      if (!weight || weight > 20) return fail('A Uber Direct aceita até 20 kg por volume.', 400);
+      const quote = {
+        provider: 'uber',
+        externalId: `demo-standalone-quote-${Date.now()}`,
+        feeCents: 1250,
+        currency: 'BRL',
+        etaMinutes: 25,
+        expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        quotedAt: new Date().toISOString(),
+      };
+      const delivery = {
+        _id: `demo-delivery-${Date.now()}`,
+        number: 5000 + demoStandaloneDeliveries.length + 1,
+        provider: 'uber',
+        status: 'requested',
+        trackingUrl: 'https://www.ubereats.com/orders/demo',
+        courierName: 'Entregador Uber',
+        quote,
+        recipientName: String(body.recipientName || ''),
+        recipientPhone: String(body.recipientPhone || ''),
+        packageDescription: String(body.packageDescription || 'Pacote'),
+        packageQuantity: Number(body.packageQuantity) || 1,
+        weightKg: weight,
+        dimensions: String(body.dimensions || ''),
+        dropoffAddress: body.address || null,
+        createdAt: nowIso(),
+        requestedAt: nowIso(),
+        updatedAt: nowIso(),
+      };
+      demoStandaloneDeliveries.unshift(delivery);
+      return { delivery, quote };
+    },
+  },
+  {
+    method: 'GET',
+    path: /^\/deliveries$/,
+    handler: () => ({
+      items: state.orders.filter(
+        (order) =>
+          order.fulfillment === 'DELIVERY' &&
+          ['AWAITING_REVIEW', 'CONFIRMED', 'COMPLETED'].includes(order.status),
+      ),
+      standalone: demoStandaloneDeliveries,
+      providers: {
+        uber: {
+          enabled: state.settings.deliveryQuoteEnabled,
+          configured: state.settings.deliveryQuoteConfigured,
+        },
+        ninetyNine: { enabled: false, comingSoon: true },
+      },
+    }),
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/payment$/,
+    handler: ({ params, body }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'CONFIRMED')
+        return fail('Pedido não encontrado ou ainda não confirmado', 409);
+      order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
+      order.deliveryFeeCents = order.fulfillment === 'DELIVERY' ? order.quote?.feeCents || 0 : 0;
+      order.totalCents = order.orderValueCents + order.deliveryFeeCents;
+      if (order.totalCents <= 0)
+        return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
+      order.paymentConfirmedAt = nowIso();
+      return { order };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/delivery$/,
+    handler: ({ params, body }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'CONFIRMED' || order.fulfillment !== 'DELIVERY')
+        return fail('Pedido não encontrado ou ainda não confirmado', 409);
+      if (!order.paymentConfirmedAt)
+        return fail('Confirme o pagamento antes de solicitar a entrega', 409);
+      if (!order.quote) return fail('Calcule a entrega antes de solicitar', 409);
+      const weight = Number(body.weightKg);
+      if (!weight || weight > 20) return fail('A Uber Direct aceita até 20 kg por volume.', 400);
+      order.packageWeightKg = weight;
+      order.delivery = {
+        provider: 'uber',
+        externalId: `demo-delivery-${Date.now()}`,
+        status: 'requested',
+        trackingUrl: 'https://www.ubereats.com/orders/demo',
+        courierName: 'Entregador Uber',
+        requestedAt: nowIso(),
+        updatedAt: nowIso(),
+      };
+      return { order };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/delivery\/cancel$/,
+    handler: ({ params }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (
+        !order?.delivery ||
+        !['requested', 'pending', 'pickup', 'in_transit'].includes(order.delivery.status)
+      )
+        return fail('Não há entrega ativa para cancelar', 409);
+      order.delivery.status = 'canceled';
+      order.delivery.updatedAt = nowIso();
+      return { order };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/delivery\/refresh$/,
+    handler: ({ params }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order?.delivery) return fail('Entrega não encontrada', 409);
+      order.delivery.status = 'delivered';
+      order.delivery.updatedAt = nowIso();
+      order.delivery.deliveredAt = nowIso();
+      order.status = 'COMPLETED';
+      order.completedAt = nowIso();
+      return { order };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/orders\/([^/]+)\/complete$/,
+    handler: ({ params }) => {
+      const order = state.orders.find((item) => item._id === params[0]);
+      if (!order || order.status !== 'CONFIRMED')
+        return fail('Pedido não encontrado ou ainda não confirmado', 409);
+      order.status = 'COMPLETED';
+      order.completedAt = nowIso();
+      return { order };
+    },
+  },
+  {
+    method: 'DELETE',
+    path: /^\/orders\/([^/]+)$/,
+    handler: ({ params }) => {
+      const index = state.orders.findIndex((item) => item._id === params[0]);
+      if (index < 0) return fail('Pedido não encontrado', 404);
+      const order = state.orders[index];
+      if (order.status === 'AWAITING_REVIEW')
+        return fail('Pedido ainda aguardando revisão não pode ser excluído.', 409);
+      state.orders.splice(index, 1);
+      return { ok: true };
     },
   },
 
@@ -710,21 +1521,84 @@ const routes: Route[] = [
     method: 'POST',
     path: /^\/knowledge\/suggest-from-conversations$/,
     handler: ({ body }) => {
-      const count = Math.min(100, Math.max(1, Number(body.count) || 20));
-      return {
-        suggestions: suggestionSeed.map(({ chatId, question, ...suggestion }) => ({
-          ...suggestion,
-          source: {
-            chatId,
-            name: chatById(chatId)?.name || 'Conversa',
-            question,
-            answer: 'Resposta enviada pela conta nessa conversa.',
-          },
-        })),
-        scannedChats: Math.min(count, state.chats.length),
-        failedChats: 0,
-        failedBatches: 0,
+      const from = String(body.from || '');
+      const to = String(body.to || '');
+      const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+      if (
+        !dateOnly.test(from) ||
+        !dateOnly.test(to) ||
+        from < '2000-01-01' ||
+        from > to ||
+        to > localDateOnly()
+      )
+        return fail('Informe um período válido, com a data inicial anterior à final.');
+      const active = state.knowledgeRuns.find(
+        (run) => run.status === 'queued' || run.status === 'running',
+      );
+      if (active) return json({ run: knowledgeRunPayload(active), existing: true }, 202);
+      const run: DemoKnowledgeRun = {
+        id: uid('knowledge'),
+        status: 'running',
+        from,
+        to,
+        stats: {
+          totalChats: state.chats.length,
+          eligibleChats: state.chats.length,
+          scannedChats: 0,
+          analyzedChats: 0,
+          failedChats: 0,
+          batches: 0,
+          candidates: 0,
+          truncated: false,
+          partial: false,
+        },
+        progress: { phase: 'collecting', processed: 0, total: Math.min(state.chats.length, 24) },
+        suggestions: [],
+        dismissedTitles: [],
+        error: '',
+        createdAt: nowIso(),
+        startedAt: nowIso(),
+        finishedAt: null,
       };
+      state.knowledgeRuns = [run, ...state.knowledgeRuns].slice(0, 10);
+      setTimeout(() => {
+        if (run.status === 'running') run.progress = { phase: 'analyzing', processed: 1, total: 3 };
+      }, 450);
+      setTimeout(() => {
+        if (run.status === 'running')
+          run.progress = { phase: 'consolidating', processed: 2, total: 3 };
+      }, 900);
+      setTimeout(() => completeDemoKnowledgeRun(run), 1400);
+      return json({ run: knowledgeRunPayload(run), existing: false }, 202);
+    },
+  },
+  {
+    method: 'GET',
+    path: /^\/knowledge\/suggest-from-conversations\/latest$/,
+    handler: () => ({
+      run: state.knowledgeRuns[0] ? knowledgeRunPayload(state.knowledgeRuns[0]) : null,
+    }),
+  },
+  {
+    method: 'GET',
+    path: /^\/knowledge\/suggest-from-conversations\/([^/]+)$/,
+    handler: ({ params }) => {
+      const run = state.knowledgeRuns.find((item) => item.id === params[0]);
+      if (!run) return fail('Análise não encontrada ou expirada.', 404);
+      return { run: knowledgeRunPayload(run) };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/knowledge\/suggest-from-conversations\/([^/]+)\/dismiss$/,
+    handler: ({ params, body }) => {
+      const run = state.knowledgeRuns.find((item) => item.id === params[0]);
+      if (!run) return fail('Análise não encontrada ou expirada.', 404);
+      if (run.status !== 'completed')
+        return fail('A análise ainda não está pronta para revisão.', 409);
+      const key = categoryKey(String(body.title || ''));
+      if (key && !run.dismissedTitles.includes(key)) run.dismissedTitles.push(key);
+      return { ok: true };
     },
   },
 
@@ -811,7 +1685,13 @@ const latencyFor = (path: string, method: string) => {
     path === '/simulation/retry'
   )
     return 900;
-  if (path === '/conversations' || path === '/knowledge' || path === '/dashboard') return 240;
+  if (
+    path === '/conversations' ||
+    path === '/knowledge' ||
+    path === '/dashboard' ||
+    path === '/home'
+  )
+    return 240;
   return 120;
 };
 

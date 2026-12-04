@@ -9,15 +9,14 @@ import {
   Sparkles,
   Plus,
   History,
-  Trash2,
-  Hand,
-  CheckCircle2,
   ImagePlus,
   LoaderCircle,
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import { quickReplies } from '@/constants/quickReplies';
 import ConversationStateDialog from '@/components/inbox/ConversationStateDialog.vue';
+import OrderBanner from '@/components/inbox/OrderBanner.vue';
+import ConversationActions from '@/components/inbox/ConversationActions.vue';
 const {
   composerInput,
   error,
@@ -28,6 +27,7 @@ const {
   messagesViewport,
   editor,
   filter,
+  settings,
   msgCursor,
   simulation,
   simulationRole,
@@ -39,10 +39,7 @@ const {
   loadMessages,
   onComposerKeydown,
   send,
-  changeSimulationState,
   retrySimulation,
-  clearSimulation,
-  requestStateChange,
   suggestReply,
   fromMessage,
   sortedMessages,
@@ -109,64 +106,24 @@ const {
             {{ selected.conversation.handoffReason }}
           </span>
         </div>
-        <button
-          v-if="selected.simulation && simulation?.state === 'WAITING_HUMAN'"
-          class="btn conversation-action"
-          :disabled="busy"
-          aria-label="Assumir simulação"
-          title="Assumir simulação"
-          @click="changeSimulationState('assume')"
-        >
-          <Hand :size="17" />
-          <span class="action-label">Assumir</span>
-        </button>
-        <button
-          v-if="selected.simulation && simulation?.state === 'HUMAN'"
-          class="btn conversation-action"
-          :disabled="busy"
-          aria-label="Encerrar atendimento simulado"
-          title="Encerrar atendimento simulado"
-          @click="changeSimulationState('close')"
-        >
-          <CheckCircle2 :size="17" />
-          <span class="action-label">Encerrar</span>
-        </button>
-        <button
-          v-if="selected.simulation"
-          class="btn btn-soft conversation-action"
-          :disabled="busy"
-          aria-label="Limpar simulação"
-          title="Limpar simulação"
-          @click="clearSimulation"
-        >
-          <Trash2 :size="17" />
-          <span class="action-label">Limpar</span>
-        </button>
-        <button
-          v-if="!selected.simulation && selected.conversation.state !== 'HUMAN'"
-          class="btn conversation-action"
-          :disabled="busy"
-          aria-label="Assumir atendimento"
-          title="Assumir atendimento"
-          @click="requestStateChange('takeover')"
-        >
-          <Hand :size="17" />
-          <span class="action-label">Assumir</span>
-          <span class="action-tooltip" aria-hidden="true">Assumir atendimento</span>
-        </button>
-        <button
-          v-else-if="!selected.simulation"
-          class="btn btn-soft conversation-action"
-          :disabled="busy"
-          aria-label="Encerrar atendimento"
-          title="Encerrar atendimento"
-          @click="requestStateChange('close')"
-        >
-          <CheckCircle2 :size="17" />
-          <span class="action-label">Encerrar</span>
-          <span class="action-tooltip" aria-hidden="true">Encerrar atendimento</span>
-        </button>
+        <ConversationActions
+          :simulation="!!selected.simulation"
+          :conversation-state="selected.conversation.state"
+          :simulation-state="simulation?.state"
+          :busy="busy"
+        />
       </div>
+      <p
+        v-if="selected.conversation.handoffReason === 'Mídia não suportada'"
+        class="help-text handoff-media-help"
+      >
+        A IA não lê esse formato de mídia. Assuma a conversa, veja o arquivo no WhatsApp e responda;
+        se preferir, peça ao cliente para enviar texto, áudio ou foto.
+      </p>
+      <OrderBanner
+        v-if="!selected.simulation && selected.conversation.order && settings?.ordersEnabled"
+        :order="selected.conversation.order"
+      />
       <div ref="messagesViewport" class="messages-viewport flex-1 overflow-auto p-5 space-y-3">
         <div v-if="!selected.simulation && msgCursor !== null" class="flex justify-center">
           <button

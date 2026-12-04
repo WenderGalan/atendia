@@ -2,8 +2,10 @@
 import {
   House,
   MessageCircle,
+  Package,
+  Truck,
   BookOpen,
-  Settings as SettingsIcon,
+  ChartNoAxesCombined,
   LogOut,
   UserRound,
   Menu,
@@ -13,13 +15,16 @@ import {
   Info,
   LoaderCircle,
 } from 'lucide-vue-next';
-import { provide } from 'vue';
+import { computed, defineAsyncComponent, provide, ref } from 'vue';
 import { useAppController } from '@/composables/useAppController';
 import { appContextKey } from '@/composables/appContext';
 import { DEMO_MODE } from '@/demo/flag';
 import { pageMeta } from '@/config/pages';
+import { settingsSectionLabel } from '@/config/settingsSections';
 import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
+import OrdersPage from '@/pages/OrdersPage.vue';
+import DeliveriesPage from '@/pages/DeliveriesPage.vue';
 import KnowledgePage from '@/pages/KnowledgePage.vue';
 import SettingsPage from '@/pages/SettingsPage.vue';
 import AccountPage from '@/pages/AccountPage.vue';
@@ -29,6 +34,9 @@ import NotificationBell from '@/components/NotificationBell.vue';
 import NotificationDrawer from '@/components/NotificationDrawer.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import SidebarAccountCard from '@/components/SidebarAccountCard.vue';
+import SettingsNavGroup from '@/components/settings/SettingsNavGroup.vue';
+
+const ResultsPage = defineAsyncComponent(() => import('@/pages/ResultsPage.vue'));
 
 const context = useAppController();
 provide(appContextKey, context);
@@ -37,9 +45,11 @@ const {
   viewportOffsetTop,
   me,
   page,
+  settingsSection,
   login,
   error,
-  settings,
+  navOrdersEnabled,
+  navDeliveryEnabled,
   busy,
   signingOut,
   handoffCount,
@@ -51,6 +61,18 @@ const {
   setPage,
   signOut,
 } = context;
+
+const sidebarCollapsed = ref(false);
+const desktopTitle = computed(() =>
+  page.value === 'settings'
+    ? settingsSectionLabel(settingsSection.value)
+    : pageMeta[page.value].title,
+);
+const desktopSubtitle = computed(() =>
+  page.value === 'settings' ? 'Configurações' : pageMeta[page.value].subtitle,
+);
+const mobileTitle = desktopTitle;
+const mobileSubtitle = desktopSubtitle;
 </script>
 
 <template>
@@ -58,6 +80,7 @@ const {
   <div
     v-else
     class="app-shell"
+    :class="{ 'sidebar-collapsed': sidebarCollapsed }"
     :style="
       viewportHeight
         ? {
@@ -139,6 +162,14 @@ const {
           <House :size="19" />
           Início
         </button>
+        <button
+          class="side-link"
+          :class="{ active: page === 'results' }"
+          @click="setPage('results')"
+        >
+          <ChartNoAxesCombined :size="19" />
+          Resultados
+        </button>
         <button class="side-link" :class="{ active: page === 'inbox' }" @click="setPage('inbox')">
           <MessageCircle :size="19" />
           Conversas
@@ -150,6 +181,24 @@ const {
           </span>
         </button>
         <button
+          v-if="navOrdersEnabled"
+          class="side-link"
+          :class="{ active: page === 'orders' }"
+          @click="setPage('orders')"
+        >
+          <Package :size="19" />
+          Pedidos
+        </button>
+        <button
+          v-if="navDeliveryEnabled"
+          class="side-link"
+          :class="{ active: page === 'deliveries' }"
+          @click="setPage('deliveries')"
+        >
+          <Truck :size="19" />
+          Entregas
+        </button>
+        <button
           class="side-link"
           :class="{ active: page === 'knowledge' }"
           @click="setPage('knowledge')"
@@ -157,14 +206,7 @@ const {
           <BookOpen :size="19" />
           Conhecimento
         </button>
-        <button
-          class="side-link"
-          :class="{ active: page === 'settings' }"
-          @click="setPage('settings')"
-        >
-          <SettingsIcon :size="19" />
-          Configurações
-        </button>
+        <SettingsNavGroup />
         <button
           class="side-link"
           :class="{ active: page === 'account' }"
@@ -191,8 +233,19 @@ const {
     <main class="flex-1 min-w-0 flex flex-col">
       <div class="desktop-toolbar">
         <div class="desktop-toolbar-copy">
-          <h1>{{ pageMeta[page].title }}</h1>
-          <p>{{ pageMeta[page].subtitle }}</p>
+          <button
+            class="desktop-menu-toggle"
+            type="button"
+            aria-label="Alternar menu lateral"
+            :aria-expanded="!sidebarCollapsed"
+            @click="sidebarCollapsed = !sidebarCollapsed"
+          >
+            <Menu :size="20" />
+          </button>
+          <div class="desktop-toolbar-titles">
+            <h1>{{ desktopTitle }}</h1>
+            <p>{{ desktopSubtitle }}</p>
+          </div>
         </div>
         <NotificationBell />
       </div>
@@ -205,26 +258,21 @@ const {
         >
           <Menu :size="24" />
         </button>
-        <button
-          class="brand-home-link flex items-center gap-2"
-          type="button"
-          aria-label="Ir para Início"
-          @click="setPage('home')"
-        >
-          <img src="/logo-ui.png" alt="" class="mobile-header-logo" />
-          <b class="brand-word">
-            Atend
-            <span>IA</span>
-          </b>
-        </button>
+        <div class="mobile-page-title">
+          <h1>{{ mobileTitle }}</h1>
+          <p>{{ mobileSubtitle }}</p>
+        </div>
         <NotificationBell />
       </header>
       <div v-if="!online" class="offline-banner" role="status">
         Sem conexão. O painel precisa alcançar o servidor para atualizar as conversas.
       </div>
       <div v-if="DEMO_MODE" class="demo-banner" role="note">Demonstração com dados fictícios</div>
-      <HomePage v-if="page === 'home'" @navigate="setPage" />
+      <HomePage v-if="page === 'home'" />
+      <ResultsPage v-else-if="page === 'results'" />
       <InboxPage v-else-if="page === 'inbox'" />
+      <OrdersPage v-else-if="page === 'orders'" />
+      <DeliveriesPage v-else-if="page === 'deliveries'" />
       <KnowledgePage v-else-if="page === 'knowledge'" />
       <SettingsPage v-else-if="page === 'settings'" />
       <AccountPage v-else />

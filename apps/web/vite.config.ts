@@ -26,12 +26,16 @@ export default defineConfig(({ mode }) => {
         { find: '@', replacement: src },
       ],
     },
+    preview: {
+      allowedHosts: ['.ngrok-free.app', '3710-170-83-99-155.ngrok-free.app'],
+    },
     server: {
       // '::' aceita IPv4 e IPv6. Com '0.0.0.0' o servidor só escuta IPv4 e,
       // no macOS, `localhost` resolve primeiro para ::1 — alguns navegadores
       // não fazem fallback e mostram "não foi possível conectar".
       host: '::',
       strictPort: true,
+      allowedHosts: ['.ngrok-free.app', '3710-170-83-99-155.ngrok-free.app'],
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:8787',

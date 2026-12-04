@@ -1,27 +1,83 @@
 <script setup lang="ts">
-import { MessageCircle, Sparkles, X, Pencil, Trash2, LoaderCircle } from 'lucide-vue-next';
+import { computed } from 'vue';
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  LoaderCircle,
+  MessageCircle,
+  Pencil,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 const {
-  login,
-  error,
-  selected,
   settings,
   session,
   conversationModalOpen,
   conversationSuggestions,
-  conversationLoading,
+  conversationRun,
+  conversationRunLoading,
+  conversationStarting,
   conversationError,
-  conversationScanned,
-  conversationWarning,
-  conversationCount,
-  conversationRequestedCount,
-  conversationScannedCount,
-  validConversationCount,
+  conversationFrom,
+  conversationTo,
+  conversationPeriodPreset,
+  conversationView,
+  validConversationPeriod,
   closeConversationModal,
-  analyzeConversations,
+  startConversationAnalysis,
+  startNewConversationAnalysis,
+  retryConversationAnalysis,
+  setConversationPeriodPreset,
+  markConversationPeriodCustom,
   removeSuggestion,
   reviewSuggestion,
 } = useAppContext();
+
+const phaseLabels: Record<string, string> = {
+  queued: 'Aguardando início…',
+  collecting: 'Lendo conversas do período…',
+  analyzing: 'Analisando conversas com IA…',
+  consolidating: 'Organizando os tópicos…',
+  done: 'Concluído',
+};
+
+const periodOptions: { value: '7' | '30' | '90' | 'all'; label: string }[] = [
+  { value: '7', label: '7 dias' },
+  { value: '30', label: '30 dias' },
+  { value: '90', label: '90 dias' },
+  { value: 'all', label: 'Todo o período' },
+];
+
+const progressPercent = computed(() => {
+  const progress = conversationRun.value?.progress;
+  if (!progress?.total) return 0;
+  return Math.min(100, Math.round((progress.processed / progress.total) * 100));
+});
+
+const maxDate = computed(() => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate(),
+  ).padStart(2, '0')}`;
+});
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return '';
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
+function formatPeriod(run: any) {
+  return run?.from && run?.to ? `${formatDate(run.from)} a ${formatDate(run.to)}` : '';
+}
+
+function evidenceFor(item: any) {
+  return item?.evidence?.length ? item.evidence : item?.source ? [item.source] : [];
+}
 </script>
 
 <template>
@@ -44,136 +100,250 @@ const {
             Tópicos das conversas
           </h2>
           <p class="text-sm text-slate-500 mt-2">
-            Escolha quantas conversas privadas recentes deseja analisar. Trechos de texto serão
-            enviados à IA para encontrar perguntas com respostas. Revise cada sugestão antes de
-            salvar.
+            Analisamos as conversas privadas do período e buscamos dúvidas que a conta respondeu com
+            fatos úteis. A análise continua em segundo plano e você é avisado quando terminar.
           </p>
         </div>
         <button
           class="icon-button"
           type="button"
           aria-label="Fechar"
-          :disabled="conversationLoading"
           @click="closeConversationModal"
         >
           <X :size="20" />
         </button>
       </div>
-      <div class="mt-5">
-        <label for="conversation-count" class="label">Quantidade de conversas</label>
-        <input
-          id="conversation-count"
-          v-model.number="conversationCount"
-          class="field"
-          type="number"
-          min="1"
-          max="100"
-          step="1"
-          inputmode="numeric"
-          :disabled="conversationLoading"
-        />
-        <div class="conversation-count-options" role="group" aria-label="Quantidades sugeridas">
-          <button
-            v-for="count in [20, 40, 60, 80, 100]"
-            :key="count"
-            type="button"
-            class="conversation-count-option"
-            :class="{ selected: Number(conversationCount) === count }"
-            :aria-pressed="Number(conversationCount) === count"
-            :disabled="conversationLoading"
-            @click="conversationCount = count"
-          >
-            {{ count }}
-          </button>
-        </div>
-        <p class="help-text">
-          De 1 a 100 conversas. Quantidades maiores podem demorar mais e usar mais chamadas da IA.
-        </p>
-        <p v-if="!validConversationCount" class="message-generation-error" role="alert">
-          Informe um número inteiro de 1 a 100.
-        </p>
-        <div class="flex justify-end mt-4">
-          <button
-            class="btn"
-            type="button"
-            :disabled="
-              conversationLoading ||
-              !validConversationCount ||
-              session?.status !== 'WORKING' ||
-              !settings?.aiConfigured
-            "
-            :aria-busy="conversationLoading"
-            @click="analyzeConversations"
-          >
-            <LoaderCircle v-if="conversationLoading" :size="17" class="spin" />
-            <Sparkles v-else :size="17" />
-            {{
-              conversationLoading
-                ? 'Analisando conversas…'
-                : conversationScanned
-                  ? 'Analisar novamente'
-                  : `Analisar ${conversationCount} ${Number(conversationCount) === 1 ? 'conversa' : 'conversas'}`
-            }}
-          </button>
-        </div>
-        <p v-if="session?.status !== 'WORKING'" class="help-text mt-2">
-          Conecte o WhatsApp para analisar as conversas.
-        </p>
-        <p v-else-if="!settings?.aiConfigured" class="help-text mt-2">
-          Configure a IA no servidor para analisar as conversas.
-        </p>
-      </div>
-      <p v-if="conversationScanned" class="help-text mt-4" role="status">
-        Conversas consultadas: {{ conversationScannedCount }} de
-        {{ conversationRequestedCount }} solicitadas.
+
+      <p v-if="conversationRunLoading" class="help-text mt-5" role="status">
+        <LoaderCircle :size="17" class="spin" aria-hidden="true" />
+        Carregando análise…
       </p>
-      <p v-if="conversationError" class="login-error mt-4" role="alert">
-        {{ conversationError }}
-      </p>
-      <p v-if="conversationWarning" class="help-text mt-4" role="status">
-        {{ conversationWarning }}
-      </p>
-      <p v-if="conversationScanned && !conversationSuggestions.length" class="help-text mt-5">
-        Nenhum tópico com resposta clara foi encontrado nas conversas analisadas.
-      </p>
-      <div v-if="conversationSuggestions.length" class="suggestion-list mt-5">
-        <div
-          v-for="(item, index) in conversationSuggestions"
-          :key="item.source.chatId + '-' + item.title"
-          class="suggestion-card"
-        >
-          <span class="text-xs text-teal-700 font-bold">
-            {{ item.category || 'Outros' }} · {{ item.source.name }}
-          </span>
-          <h3 class="font-bold mt-1">{{ item.title }}</h3>
-          <p class="text-sm text-slate-600 mt-2">{{ item.answer }}</p>
-          <details class="mt-3">
-            <summary class="text-action text-sm">Ver trechos da conversa</summary>
-            <p class="text-sm mt-2">
-              <strong>Cliente:</strong>
-              {{ item.source.question }}
-            </p>
-            <p class="text-sm mt-1">
-              <strong>Conta:</strong>
-              {{ item.source.answer }}
-            </p>
-          </details>
-          <div class="suggestion-card-actions">
+
+      <template v-else-if="conversationView === 'setup'">
+        <div class="mt-5">
+          <span class="label">Período das conversas</span>
+          <div class="conversation-period-options" role="group" aria-label="Períodos sugeridos">
             <button
-              class="text-action danger-link text-sm"
+              v-for="option in periodOptions"
+              :key="option.value"
               type="button"
-              @click="removeSuggestion(item)"
+              class="conversation-count-option"
+              :class="{ selected: conversationPeriodPreset === option.value }"
+              :aria-pressed="conversationPeriodPreset === option.value"
+              :disabled="conversationStarting"
+              @click="setConversationPeriodPreset(option.value)"
             >
-              <Trash2 :size="15" />
-              Remover
+              {{ option.label }}
             </button>
-            <button class="btn btn-soft" type="button" @click="reviewSuggestion(item)">
-              <Pencil :size="16" />
-              Revisar tópico {{ index + 1 }}
+          </div>
+          <div class="conversation-period-fields">
+            <label class="field-label">
+              <span>De</span>
+              <input
+                v-model="conversationFrom"
+                class="field"
+                type="date"
+                min="2000-01-01"
+                :max="maxDate"
+                :disabled="conversationStarting"
+                @input="markConversationPeriodCustom"
+              />
+            </label>
+            <label class="field-label">
+              <span>Até</span>
+              <input
+                v-model="conversationTo"
+                class="field"
+                type="date"
+                min="2000-01-01"
+                :max="maxDate"
+                :disabled="conversationStarting"
+                @input="markConversationPeriodCustom"
+              />
+            </label>
+          </div>
+          <p class="help-text">
+            Analisamos todas as conversas privadas com mensagens no período, até 1.000 conversas por
+            execução. Períodos maiores podem demorar mais e consumir mais créditos da IA.
+          </p>
+          <p v-if="!validConversationPeriod" class="message-generation-error" role="alert">
+            Informe um período válido, com a data inicial anterior à final e sem datas futuras.
+          </p>
+          <p v-if="session?.status !== 'WORKING'" class="help-text mt-2">
+            Conecte o WhatsApp para analisar as conversas.
+          </p>
+          <p v-else-if="!settings?.aiConfigured" class="help-text mt-2">
+            Configure a IA no servidor para analisar as conversas.
+          </p>
+          <div class="conversation-modal-actions">
+            <button
+              class="btn"
+              type="button"
+              :disabled="
+                conversationStarting ||
+                !validConversationPeriod ||
+                session?.status !== 'WORKING' ||
+                !settings?.aiConfigured
+              "
+              :aria-busy="conversationStarting"
+              @click="startConversationAnalysis"
+            >
+              <LoaderCircle v-if="conversationStarting" :size="17" class="spin" />
+              <Sparkles v-else :size="17" />
+              {{ conversationStarting ? 'Iniciando…' : 'Iniciar análise' }}
             </button>
           </div>
         </div>
-      </div>
+      </template>
+
+      <template v-else-if="conversationView === 'progress'">
+        <div class="conversation-progress mt-6" role="status" aria-live="polite">
+          <div class="conversation-progress-heading">
+            <LoaderCircle :size="20" class="spin" aria-hidden="true" />
+            <strong>{{ phaseLabels[conversationRun?.progress.phase || 'queued'] }}</strong>
+          </div>
+          <div
+            class="conversation-progress-track"
+            role="progressbar"
+            aria-label="Progresso da análise"
+            :aria-valuenow="progressPercent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <span
+              class="conversation-progress-bar"
+              :class="{ indeterminate: !conversationRun?.progress.total }"
+              :style="{ width: `${progressPercent}%` }"
+            />
+          </div>
+          <p class="help-text mt-3">
+            <template v-if="conversationRun?.progress.total">
+              {{ conversationRun.progress.processed }} de
+              {{ conversationRun.progress.total }}
+              {{ conversationRun.progress.phase === 'collecting' ? 'conversas' : 'lotes' }}.
+            </template>
+            Você pode fechar esta janela; avisaremos quando a análise terminar.
+          </p>
+          <div class="conversation-modal-actions">
+            <button class="btn btn-light" type="button" @click="closeConversationModal">
+              <X :size="17" />
+              Continuar em segundo plano
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="conversationView === 'review'">
+        <div class="conversation-review-summary mt-5" role="status">
+          <span>
+            <CheckCircle2 :size="16" aria-hidden="true" />
+            {{ conversationSuggestions.length }}
+            {{ conversationSuggestions.length === 1 ? 'tópico encontrado' : 'tópicos encontrados' }}
+          </span>
+          <span>{{ conversationRun?.stats.analyzedChats }} conversas analisadas</span>
+          <span>{{ formatPeriod(conversationRun) }}</span>
+        </div>
+        <p v-if="conversationRun?.stats.truncated" class="conversation-warning" role="status">
+          <AlertTriangle :size="16" aria-hidden="true" />
+          Analisamos as conversas mais recentes do período. Reduza o intervalo para uma análise mais
+          completa.
+        </p>
+        <p v-if="conversationRun?.stats.partial" class="conversation-warning" role="status">
+          <AlertTriangle :size="16" aria-hidden="true" />
+          A análise foi parcial. Tente novamente ou use um período menor.
+        </p>
+        <p v-if="conversationRun?.stats.failedChats" class="help-text" role="status">
+          {{ conversationRun.stats.failedChats }} conversas não puderam ser lidas nesta execução.
+        </p>
+        <p v-if="!conversationSuggestions.length" class="help-text mt-5">
+          Nenhum tópico com resposta clara foi encontrado no período. Tente um período maior ou
+          revise se as conversas têm respostas factuais da conta.
+        </p>
+        <div v-if="conversationSuggestions.length" class="suggestion-list mt-5">
+          <div
+            v-for="(item, index) in conversationSuggestions"
+            :key="item.source.chatId + '-' + item.title"
+            class="suggestion-card"
+          >
+            <span class="text-xs text-teal-700 font-bold">
+              {{ item.category || 'Outros' }} · {{ item.source.name }}
+              <template v-if="item.occurrences > 1">
+                · visto em {{ item.occurrences }} conversas
+              </template>
+            </span>
+            <h3 class="font-bold mt-1">{{ item.title }}</h3>
+            <p class="text-sm text-slate-600 mt-2">{{ item.answer }}</p>
+            <details class="mt-3">
+              <summary class="text-action text-sm">
+                Ver trechos usados ({{ evidenceFor(item).length }})
+              </summary>
+              <div
+                v-for="(evidence, evidenceIndex) in evidenceFor(item)"
+                :key="evidence.chatId + '-' + evidenceIndex"
+                class="suggestion-evidence"
+              >
+                <strong>{{ evidence.name }}</strong>
+                <p class="text-sm mt-1">
+                  <strong>Cliente:</strong>
+                  {{ evidence.question }}
+                </p>
+                <p class="text-sm mt-1">
+                  <strong>Conta:</strong>
+                  {{ evidence.answer }}
+                </p>
+              </div>
+            </details>
+            <div class="suggestion-card-actions">
+              <button class="btn btn-soft" type="button" @click="reviewSuggestion(item)">
+                <Pencil :size="16" />
+                Revisar tópico {{ index + 1 }}
+              </button>
+              <button
+                class="text-action danger-link text-sm"
+                type="button"
+                @click="removeSuggestion(item)"
+              >
+                <Trash2 :size="15" />
+                Remover
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="conversation-modal-actions">
+          <button class="btn btn-light" type="button" @click="startNewConversationAnalysis()">
+            <RefreshCw :size="17" />
+            Analisar outro período
+          </button>
+        </div>
+      </template>
+
+      <template v-else-if="conversationView === 'failed'">
+        <div class="conversation-failure mt-6" role="alert">
+          <p class="conversation-failure-title">
+            <AlertTriangle :size="19" aria-hidden="true" />
+            Não foi possível concluir a análise
+          </p>
+          <p class="help-text">{{ conversationRun?.error || conversationError }}</p>
+        </div>
+        <div class="conversation-modal-actions">
+          <button class="btn btn-light" type="button" @click="startNewConversationAnalysis()">
+            <CalendarDays :size="17" />
+            Escolher outro período
+          </button>
+          <button class="btn" type="button" @click="retryConversationAnalysis">
+            <RefreshCw :size="17" />
+            Tentar novamente
+          </button>
+        </div>
+      </template>
+
+      <p
+        v-if="conversationError && conversationView !== 'failed'"
+        class="login-error mt-4"
+        role="alert"
+      >
+        {{ conversationError }}
+      </p>
     </div>
   </div>
 </template>
