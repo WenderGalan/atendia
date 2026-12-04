@@ -13,6 +13,8 @@ import { chatCompletion } from './client.js';
 import {
   draftSystemPrompt,
   draftUserPrompt,
+  improveKnowledgeAnswerUserPrompt,
+  IMPROVE_KNOWLEDGE_ANSWER_SYSTEM,
   knowledgeConsolidationSystemPrompt,
   knowledgeExtractionSystemPrompt,
   knowledgeRetryUserPrompt,
@@ -42,6 +44,26 @@ export async function draft(userId: string, question: string, notes: string) {
   if (!notes.trim()) return { ...parsed, answer: '' };
   // Se o modelo ignorar as notas no answer, o texto humano ainda sustenta o rascunho.
   return parsed.answer.trim() ? parsed : { ...parsed, answer: notes };
+}
+
+export async function improveKnowledgeAnswer(
+  userId: string,
+  input: { text: string; title: string; question: string },
+) {
+  const settings = await Settings.findOne({ userId });
+  if (!settings) throw new Error('Settings unavailable');
+  const raw = await chatCompletion({
+    task: 'knowledgeImprove',
+    temperature: settings.temperature,
+    reasoningEffort: settings.reasoningEffort,
+    messages: [
+      { role: 'system', content: IMPROVE_KNOWLEDGE_ANSWER_SYSTEM },
+      { role: 'user', content: improveKnowledgeAnswerUserPrompt(input) },
+    ],
+  });
+  const text = raw.trim();
+  if (!text || text.length > 6000) throw new Error('Texto melhorado inválido. Tente novamente.');
+  return text;
 }
 
 type KnowledgeAnalysisPhase = 'analyzing' | 'consolidating';

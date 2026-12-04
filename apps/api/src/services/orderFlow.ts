@@ -18,6 +18,7 @@ import {
   type OrderAddress,
   type OrderDecision,
   type OrderDraft,
+  type OrderFulfillment,
 } from './orders.js';
 
 export type OrderTurnAction = 'ask' | 'summary' | 'confirm' | 'cancel';
@@ -152,17 +153,23 @@ export function applyOrderTurn(input: OrderTurnInput): OrderTurnResult {
   const lastAsked = input.lastReply ? askedOrderFields(input.lastReply) : [];
 
   let decision = input.decision;
-  if (decision.fulfillment === 'UNKNOWN') {
-    const pendingFulfillment = current
-      ? missingOrderFields(current, deliveryEnabled, pickupEnabled).includes('fulfillment')
-      : true;
+  const pendingFulfillment = current
+    ? missingOrderFields(current, deliveryEnabled, pickupEnabled).includes('fulfillment')
+    : true;
+  if (decision.fulfillment === 'UNKNOWN' && pendingFulfillment) {
     const words = normalize(input.question).split(/\s+/).filter(Boolean).length;
-    if (
-      pendingFulfillment &&
-      !input.question.includes('?') &&
-      (lastAsked.includes('fulfillment') || words <= 6)
-    ) {
-      const fulfillment = parseFulfillmentAnswer(input.question);
+    if (!input.question.includes('?') && (lastAsked.includes('fulfillment') || words <= 6)) {
+      // Quando só uma modalidade está habilitada, um "sim" confirma a pergunta
+      // "posso seguir com a retirada/entrega?" feita pelo próprio atendimento.
+      const onlyEnabled: OrderFulfillment | null =
+        deliveryEnabled && !pickupEnabled
+          ? 'DELIVERY'
+          : pickupEnabled && !deliveryEnabled
+            ? 'PICKUP'
+            : null;
+      const fulfillment =
+        parseFulfillmentAnswer(input.question) ??
+        (onlyEnabled && looksLikeAffirmative(input.question) ? onlyEnabled : null);
       if (fulfillment)
         decision = {
           ...decision,
@@ -203,6 +210,9 @@ export function applyOrderTurn(input: OrderTurnInput): OrderTurnResult {
   }
   const fulfillment = normalizeFulfillment(draft, deliveryEnabled, pickupEnabled);
   if (fulfillment !== draft.fulfillment) draft.fulfillment = fulfillment;
+  // Sem entrega habilitada não há frete a exibir, mesmo que o rascunho tenha
+  // guardado uma cotação de quando a entrega ainda estava ativa.
+  if (!deliveryEnabled) draft.deliveryQuote = undefined;
 
   const missing = missingOrderFields(draft, deliveryEnabled, pickupEnabled);
   const complete = missing.length === 0;

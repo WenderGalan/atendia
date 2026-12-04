@@ -5,7 +5,12 @@ export {
   parseDecisionContent,
   type AiDecision,
 } from './decision.js';
-export { draft, suggestKnowledgeTopics, type KnowledgeAnalysisProgress } from './knowledge.js';
+export {
+  draft,
+  improveKnowledgeAnswer,
+  suggestKnowledgeTopics,
+  type KnowledgeAnalysisProgress,
+} from './knowledge.js';
 export {
   generateSettingsMessage,
   generateAttendantSchedule,

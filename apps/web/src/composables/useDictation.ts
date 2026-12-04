@@ -1,7 +1,17 @@
 import { ref, type Ref } from 'vue';
 
-export function useDictation(draftQuestion: Ref<string>, draftNotes: Ref<string>) {
-  type DictationField = 'question' | 'notes';
+export type DictationField = 'question' | 'notes' | 'answer';
+
+export function useDictation(
+  draftQuestion: Ref<string>,
+  draftNotes: Ref<string>,
+  topicAnswer?: Ref<string>,
+) {
+  const targets: Record<DictationField, { value: Ref<string>; maxLength: number } | undefined> = {
+    question: { value: draftQuestion, maxLength: 500 },
+    notes: { value: draftNotes, maxLength: 3000 },
+    answer: topicAnswer ? { value: topicAnswer, maxLength: 6000 } : undefined,
+  };
 
   type SpeechResult = { isFinal: boolean; [index: number]: { transcript: string } };
 
@@ -65,12 +75,13 @@ export function useDictation(draftQuestion: Ref<string>, draftNotes: Ref<string>
         if (!result.isFinal) continue;
         const transcript = result[0]?.transcript.trim();
         if (!transcript) continue;
-        const value = field === 'question' ? draftQuestion : draftNotes;
-        const maxLength = field === 'question' ? 500 : 3000;
-        value.value = (value.value.trimEnd() + (value.value.trim() ? ' ' : '') + transcript).slice(
-          0,
-          maxLength,
-        );
+        const target = targets[field];
+        if (!target) continue;
+        target.value.value = (
+          target.value.value.trimEnd() +
+          (target.value.value.trim() ? ' ' : '') +
+          transcript
+        ).slice(0, target.maxLength);
       }
     };
     current.onerror = (event) => {

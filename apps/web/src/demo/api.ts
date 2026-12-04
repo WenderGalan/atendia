@@ -1519,6 +1519,15 @@ const routes: Route[] = [
   },
   {
     method: 'POST',
+    path: /^\/knowledge\/improve-answer$/,
+    handler: ({ body }) => {
+      const text = String(body.text || '').trim();
+      if (!text) return fail('Informe as informações verificadas para melhorar.');
+      return { text: text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1) };
+    },
+  },
+  {
+    method: 'POST',
     path: /^\/knowledge\/suggest-from-conversations$/,
     handler: ({ body }) => {
       const from = String(body.from || '');
@@ -1679,6 +1688,7 @@ const latencyFor = (path: string, method: string) => {
     path.startsWith('/settings/generate') ||
     path === '/settings/improve-footer' ||
     path.startsWith('/knowledge/generate') ||
+    path === '/knowledge/improve-answer' ||
     path === '/knowledge/suggest-from-conversations' ||
     path.endsWith('/suggest-reply') ||
     (path === '/simulation' && method === 'POST') ||

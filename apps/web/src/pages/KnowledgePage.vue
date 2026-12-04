@@ -10,6 +10,8 @@ import {
   Trash2,
   LoaderCircle,
   ChevronRight,
+  Mic,
+  Square,
 } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import CategoryPicker from '@/components/knowledge/CategoryPicker.vue';
@@ -38,6 +40,14 @@ const {
   openConversationModal,
   conversationRunActive,
   cancelTopic,
+  SpeechRecognitionClass,
+  dictationField,
+  dictationStopping,
+  dictationError,
+  toggleDictation,
+  improvingTopicAnswer,
+  topicAnswerImprovementError,
+  improveTopicAnswer,
 } = useAppContext();
 </script>
 
@@ -271,14 +281,72 @@ const {
           />
         </div>
         <div>
-          <label for="topic-answer" class="label">Informações verificadas</label>
-          <textarea
-            id="topic-answer"
-            class="field"
-            rows="7"
-            v-model="topicForm.answer"
-            required
-          ></textarea>
+          <div class="message-label-row">
+            <label for="topic-answer" class="label">Informações verificadas</label>
+            <button
+              class="generate-message-button"
+              type="button"
+              :disabled="
+                improvingTopicAnswer || busy || !!dictationField || !topicForm.answer?.trim()
+              "
+              :aria-busy="improvingTopicAnswer"
+              aria-label="Melhorar informações verificadas com IA"
+              title="Melhorar com IA"
+              @click="improveTopicAnswer"
+            >
+              <LoaderCircle v-if="improvingTopicAnswer" :size="16" class="spin" />
+              <Sparkles v-else :size="16" />
+            </button>
+          </div>
+          <div class="dictation-field">
+            <textarea
+              id="topic-answer"
+              class="field"
+              rows="7"
+              v-model="topicForm.answer"
+              maxlength="6000"
+              required
+            ></textarea>
+            <button
+              class="dictation-button"
+              :class="{ recording: dictationField === 'answer' }"
+              type="button"
+              :disabled="
+                busy ||
+                improvingTopicAnswer ||
+                !SpeechRecognitionClass ||
+                (!!dictationField && dictationField !== 'answer') ||
+                dictationStopping
+              "
+              :aria-label="
+                dictationField === 'answer'
+                  ? 'Parar ditado das informações verificadas'
+                  : 'Ditar informações verificadas'
+              "
+              :aria-pressed="dictationField === 'answer'"
+              :title="
+                dictationField === 'answer' ? 'Parar ditado' : 'Ditar informações verificadas'
+              "
+              @click="toggleDictation('answer')"
+            >
+              <Square v-if="dictationField === 'answer'" :size="17" />
+              <Mic v-else :size="19" />
+            </button>
+          </div>
+          <p v-if="dictationField === 'answer'" class="help-text dictation-status" role="status">
+            {{
+              dictationStopping ? 'Finalizando ditado…' : 'Ouvindo… Toque no quadrado para parar.'
+            }}
+          </p>
+          <p v-else-if="!SpeechRecognitionClass" class="help-text">
+            Ditado indisponível neste navegador. Você ainda pode digitar normalmente.
+          </p>
+          <p v-if="dictationError" class="message-generation-error" role="alert">
+            {{ dictationError }}
+          </p>
+          <p v-if="topicAnswerImprovementError" class="message-generation-error" role="alert">
+            {{ topicAnswerImprovementError }}
+          </p>
           <p class="help-text">
             Registre os fatos e condições confirmados. A IA vai usar este conteúdo para responder à
             pergunta específica do cliente, sem copiar o texto como mensagem pronta.

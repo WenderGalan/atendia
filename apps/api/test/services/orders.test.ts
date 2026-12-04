@@ -8,6 +8,7 @@ import {
   buildOrderNotification,
   buildOrderSearchFilter,
   buildOrderSummary,
+  canQuoteDelivery,
   formatDeliveryQuoteLine,
   formatScheduledFor,
   hasDeliveryAddress,
@@ -132,6 +133,55 @@ describe('rascunho de pedido', () => {
     );
     expect(normalizeFulfillment(draft, false, true)).toBe('DELIVERY');
     expect(missingOrderFields(draft, false, true)).toContain('fulfillment');
+  });
+
+  it('não cota entrega quando a entrega está desabilitada', () => {
+    const address = {
+      street: 'Rua A',
+      number: '10',
+      complement: '',
+      neighborhood: 'Centro',
+      city: 'Campo Grande',
+      state: 'MS',
+      postalCode: '79000-000',
+      reference: '',
+    };
+    expect(
+      canQuoteDelivery({
+        fulfillment: 'DELIVERY',
+        deliveryEnabled: true,
+        deliveryQuoteEnabled: true,
+        deliveryQuoteConfigured: true,
+        address,
+      }),
+    ).toBe(true);
+    expect(
+      canQuoteDelivery({
+        fulfillment: 'DELIVERY',
+        deliveryEnabled: false,
+        deliveryQuoteEnabled: true,
+        deliveryQuoteConfigured: true,
+        address,
+      }),
+    ).toBe(false);
+    expect(
+      canQuoteDelivery({
+        fulfillment: 'PICKUP',
+        deliveryEnabled: true,
+        deliveryQuoteEnabled: true,
+        deliveryQuoteConfigured: true,
+        address,
+      }),
+    ).toBe(false);
+    expect(
+      canQuoteDelivery({
+        fulfillment: 'DELIVERY',
+        deliveryEnabled: true,
+        deliveryQuoteEnabled: true,
+        deliveryQuoteConfigured: true,
+        address: { ...address, postalCode: '' },
+      }),
+    ).toBe(false);
   });
 
   it('assume a UF da loja, com MS como padrão, sem sobrescrever a escolha', () => {

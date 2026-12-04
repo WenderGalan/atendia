@@ -407,6 +407,28 @@ describe('decisão estruturada da IA', () => {
     expect(String(withoutQuote?.messages?.[0]?.content || '')).toContain('Não peça CEP');
   });
 
+  it('avisa a extração quando a entrega está desabilitada', async () => {
+    const draft = emptyOrderDraft('draft-pickup');
+    draft.items = [{ description: 'Ração', quantity: '1', notes: '' }];
+    await decide('user-1', 'Quero ração', [], 0, {
+      enabled: true,
+      deliveryEnabled: false,
+      pickupEnabled: true,
+      draft,
+      savedAddress: null,
+    });
+    const requests = vi
+      .mocked(fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, any>,
+      );
+    const extraction = requests.find((request) =>
+      String(request.messages[0].content).includes('Você extrai dados'),
+    );
+    expect(extraction?.messages[0].content).toContain('A entrega está desabilitada nesta conta');
+    expect(extraction?.messages[0].content).toContain('nunca use fulfillment DELIVERY');
+  });
+
   it('converte uma ação order em handoff quando pedidos estão desabilitados', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(

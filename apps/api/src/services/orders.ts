@@ -570,6 +570,23 @@ export function uberAddressFields(draft: Pick<OrderDraft, 'fulfillment' | 'addre
   return missing;
 }
 
+/** A cotação só pode existir para entrega habilitada, configurada e com endereço completo. */
+export function canQuoteDelivery(input: {
+  fulfillment: OrderFulfillment;
+  deliveryEnabled: boolean;
+  deliveryQuoteEnabled?: boolean;
+  deliveryQuoteConfigured?: boolean;
+  address?: OrderAddress | null;
+}) {
+  return (
+    input.fulfillment === 'DELIVERY' &&
+    input.deliveryEnabled &&
+    !!input.deliveryQuoteEnabled &&
+    !!input.deliveryQuoteConfigured &&
+    hasUberAddress(input.address)
+  );
+}
+
 export function parseFulfillmentAnswer(text: string): 'DELIVERY' | 'PICKUP' | null {
   const value = normalizedText(text).replace(/\s+/g, ' ').trim();
   if (!value || value.includes('?')) return null;

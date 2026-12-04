@@ -112,6 +112,7 @@
 - Selecionar uma ou mais categorias no próprio formulário do tópico, podendo digitar e criar uma categoria nova sem sair da tela de Conhecimento.
 - Campos: `title`, `categories[]`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, timestamps.
 - Geração de **rascunho** pela IA a partir de pergunta e notas/resposta fornecidas pelo usuário; **nunca salvar/publicar automaticamente**.
+- No formulário do tópico, o campo **Informações verificadas** aceita ditado por voz no navegador e tem um botão para a IA melhorar o texto. A melhoria preserva fatos, números e condições, não inventa dados e continua exigindo revisão e salvamento explícito.
 - Sugestões de tópicos a partir de 1 a 100 conversas privadas recentes do WhatsApp conectado (padrão 20), usando trechos de texto com pergunta do cliente e resposta enviada pela conta. A IA reescreve a pergunta e a resposta em português correto e organizado, como texto de FAQ, sem copiar as mensagens originais e sem inventar fatos. Mostrar os trechos de origem; cada sugestão passa por revisão e salvamento individual. Respostas da conta podem ter sido geradas pela automação, portanto não são consideradas fatos verificados sem revisão humana.
 
 ### 4.4 Configurações
@@ -260,7 +261,7 @@ Rotas sugeridas (nomes podem evoluir, documentar todos no Swagger/OpenAPI):
 - `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`.
 - `GET /whatsapp/session`, `POST /whatsapp/connect`, `POST /whatsapp/disconnect`, `GET /whatsapp/qr`.
 - `GET /conversations?search=&state=&cursor=`, `GET /conversations/:id/messages?cursor=`, `POST /conversations/:id/send`, `POST /conversations/:id/takeover`, `POST /conversations/:id/close`, `POST /conversations/:id/suggest-reply`.
-- `GET /knowledge`, `POST /knowledge`, `PATCH /knowledge/:id`, `DELETE /knowledge/:id`, `POST /knowledge/generate-draft`, `POST /knowledge/suggest-from-conversations` (inicia análise em segundo plano), `GET /knowledge/suggest-from-conversations/latest`, `GET /knowledge/suggest-from-conversations/:id`, `POST /knowledge/suggest-from-conversations/:id/dismiss`.
+- `GET /knowledge`, `POST /knowledge`, `PATCH /knowledge/:id`, `DELETE /knowledge/:id`, `POST /knowledge/generate-draft`, `POST /knowledge/improve-answer` (melhora as informações verificadas sem salvar), `POST /knowledge/suggest-from-conversations` (inicia análise em segundo plano), `GET /knowledge/suggest-from-conversations/latest`, `GET /knowledge/suggest-from-conversations/:id`, `POST /knowledge/suggest-from-conversations/:id/dismiss`.
 - `GET /categories`, `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id`.
 - `GET /settings`, `PUT /settings`, `POST /settings/test-openrouter`.
 - `GET /health` (saúde API + dependências em payload sem segredos).

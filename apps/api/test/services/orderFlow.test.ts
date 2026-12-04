@@ -98,6 +98,31 @@ describe('fluxo de coleta do pedido', () => {
     expect(result.action).toBe('confirm');
   });
 
+  it('assume a retirada quando a entrega está desabilitada e descarta a cotação', () => {
+    const draft = draftWith();
+    draft.deliveryQuote = {
+      provider: 'uber',
+      externalId: 'quote-1',
+      feeCents: 1200,
+      currency: 'BRL',
+      quotedAt: new Date().toISOString(),
+    };
+    const result = applyOrderTurn({
+      draft,
+      decision: decision({ intent: 'collect' }),
+      question: 'sim',
+      lastReply: 'A retirada na loja é a única opção disponível. Posso seguir com a retirada?',
+      deliveryEnabled: false,
+      pickupEnabled: true,
+      receivedMessage: defaultOrderReceivedMessage,
+    });
+    expect(result.draft.fulfillment).toBe('PICKUP');
+    expect(result.draft.deliveryQuote).toBeUndefined();
+    expect(result.complete).toBe(true);
+    expect(result.reply).toContain('Retirada na loja');
+    expect(result.reply).not.toContain('Entrega:');
+  });
+
   it('pede o horário quando o cliente informa apenas o dia', () => {
     const draft = draftWith({ scheduleText: 'pra hoje' });
     const result = applyOrderTurn({

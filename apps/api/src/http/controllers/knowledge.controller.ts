@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import { KnowledgeTopic, userSession } from '../../db/models.js';
-import { draft } from '../../ai.js';
+import { draft, improveKnowledgeAnswer } from '../../ai.js';
 import { additionalInstructionsSource } from '../../services/additionalInstructionsTopic.js';
 import { validCategories } from '../../services/categories.js';
 import {
@@ -82,6 +82,17 @@ export async function generateDraft(req: FastifyRequest) {
     });
   }
   return draft(id(req), question, notes);
+}
+
+export async function improveAnswer(req: FastifyRequest) {
+  const input = z
+    .object({
+      text: z.string().trim().min(1).max(6000),
+      title: z.string().trim().max(120).default(''),
+      question: z.string().trim().max(500).default(''),
+    })
+    .parse(req.body ?? {});
+  return { text: await improveKnowledgeAnswer(id(req), input) };
 }
 
 export async function suggestFromConversations(req: FastifyRequest, reply: FastifyReply) {

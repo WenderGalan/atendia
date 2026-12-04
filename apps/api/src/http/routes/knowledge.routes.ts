@@ -6,6 +6,7 @@ import {
   updateTopic,
   deleteTopic,
   generateDraft,
+  improveAnswer,
   suggestFromConversations,
   latestSuggestionRun,
   getSuggestionRun,
@@ -21,6 +22,14 @@ export function registerKnowledgeRoutes(app: FastifyInstance) {
     '/api/knowledge/generate-draft',
     schema('Gerar rascunho sem salvar', 'Knowledge'),
     generateDraft,
+  );
+  app.post(
+    '/api/knowledge/improve-answer',
+    {
+      ...schema('Melhorar informações verificadas com IA', 'Knowledge'),
+      config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
+    },
+    improveAnswer,
   );
   app.post(
     '/api/knowledge/suggest-from-conversations',

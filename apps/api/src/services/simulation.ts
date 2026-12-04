@@ -17,6 +17,7 @@ import { withAutomaticFooter } from '../utils/automaticFooter.js';
 import { isAttendantAvailable } from './attendantSchedule.js';
 import {
   buildOrderSummary,
+  canQuoteDelivery,
   formatDeliveryQuoteLine,
   hasDeliveryAddress,
   hasUberAddress,
@@ -169,10 +170,13 @@ async function completeAiReply(
       );
     let quoteLine = '';
     if (
-      draft.fulfillment === 'DELIVERY' &&
-      hasUberAddress(draft.address) &&
-      context?.deliveryQuoteEnabled &&
-      context.deliveryQuoteConfigured
+      canQuoteDelivery({
+        fulfillment: draft.fulfillment,
+        deliveryEnabled: !!context?.deliveryEnabled,
+        deliveryQuoteEnabled: context?.deliveryQuoteEnabled,
+        deliveryQuoteConfigured: context?.deliveryQuoteConfigured,
+        address: draft.address,
+      })
     ) {
       const current = draft.deliveryQuote;
       const expired = !!current?.expiresAt && new Date(current.expiresAt).getTime() < Date.now();

@@ -113,6 +113,7 @@ async function extractOrder(
   history: WahaMessage[],
   draft: OrderDraft | null,
   savedAddress: OrderAddress | null,
+  modes: { deliveryEnabled: boolean; pickupEnabled: boolean },
 ): Promise<OrderDecision> {
   const draftData = draft
     ? {
@@ -139,6 +140,8 @@ async function extractOrder(
           timeZone: config.BUSINESS_TIME_ZONE,
           currentDate,
           currentTime,
+          deliveryEnabled: modes.deliveryEnabled,
+          pickupEnabled: modes.pickupEnabled,
         }),
       },
       {
@@ -241,7 +244,10 @@ export async function decide(
         ).filter((field) => !(field === 'address.city' && orderContext.defaultCity))
       : [];
   const uberMissing =
-    orderDraft && orderContext?.deliveryQuoteConfigured && orderDraft.fulfillment === 'DELIVERY'
+    orderDraft &&
+    orderContext?.deliveryEnabled &&
+    orderContext.deliveryQuoteConfigured &&
+    orderDraft.fulfillment === 'DELIVERY'
       ? uberAddressFields(orderDraft).filter((field) => field !== 'address.state')
       : [];
   const orderIntent =
@@ -252,9 +258,10 @@ export async function decide(
   const activeOrder = !!orderContext?.enabled && (!!orderDraft || orderIntent);
   const extractedPromise =
     activeOrder && !humanRequested
-      ? extractOrder(question, history, orderDraft, orderContext?.savedAddress ?? null).catch(
-          () => null,
-        )
+      ? extractOrder(question, history, orderDraft, orderContext?.savedAddress ?? null, {
+          deliveryEnabled: orderContext?.deliveryEnabled !== false,
+          pickupEnabled: orderContext?.pickupEnabled !== false,
+        }).catch(() => null)
       : null;
   const hasAdditionalInstructionsTopic = topics.some(
     (topic) => topic.source === additionalInstructionsSource,

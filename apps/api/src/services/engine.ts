@@ -26,6 +26,7 @@ import {
   applyLocationAddress,
   buildOrderNotification,
   buildOrderSummary,
+  canQuoteDelivery,
   formatDeliveryQuoteLine,
   formatOrderAddress,
   hasDeliveryAddress,
@@ -767,10 +768,13 @@ async function processJob(job: any) {
           }
         let quoteLine = '';
         if (
-          draft.fulfillment === 'DELIVERY' &&
-          hasUberAddress(draft.address) &&
-          orderContext.deliveryQuoteEnabled &&
-          orderContext.deliveryQuoteConfigured
+          canQuoteDelivery({
+            fulfillment: draft.fulfillment,
+            deliveryEnabled: orderContext.deliveryEnabled,
+            deliveryQuoteEnabled: orderContext.deliveryQuoteEnabled,
+            deliveryQuoteConfigured: orderContext.deliveryQuoteConfigured,
+            address: draft.address,
+          })
         ) {
           const current = draft.deliveryQuote;
           const expired =

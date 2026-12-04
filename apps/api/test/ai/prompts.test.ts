@@ -15,6 +15,7 @@ import {
   prepareTopicsForPrompt,
   settingsMessageUserPrompt,
 } from '../../src/ai/prompts.js';
+import { emptyOrderDraft } from '../../src/services/orders.js';
 
 const topic = (id: string, answer: string, source = 'faq') => ({
   _id: id,
@@ -132,12 +133,92 @@ describe('catálogo de prompts', () => {
     expect(user).toContain(summary);
   });
 
+  it('não oferece entrega nem cotação quando a entrega está desabilitada', () => {
+    const rules = orderRules(
+      {
+        enabled: true,
+        deliveryEnabled: false,
+        pickupEnabled: true,
+        draft: null,
+        savedAddress: null,
+        deliveryQuoteEnabled: true,
+        deliveryQuoteConfigured: true,
+        defaultCity: 'Campo Grande',
+      },
+      'America/Campo_Grande',
+    );
+    expect(rules).toContain('A entrega está desabilitada');
+    expect(rules).toContain('nunca use fulfillment DELIVERY');
+    expect(rules).toContain('nunca use DELIVERY');
+    expect(rules).not.toContain('fulfillment deve ser DELIVERY para entrega');
+    expect(rules).toContain('A cotação de entrega está desabilitada ou não configurada');
+    expect(rules).not.toContain('peça uma única vez o CEP e o bairro');
+    expect(rules).not.toContain('A loja entrega somente em');
+    expect(rules).not.toContain('Para entrega, peça rua, número e cidade');
+    expect(rules).toContain('Para retirada, não peça endereço');
+    const extraction = orderExtractionSystemPrompt({
+      timeZone: 'America/Campo_Grande',
+      currentDate: '04/12/2026',
+      currentTime: '10:00',
+      deliveryEnabled: false,
+      pickupEnabled: true,
+    });
+    expect(extraction).toContain('A entrega está desabilitada nesta conta');
+    expect(extraction).toContain('nunca use fulfillment DELIVERY');
+  });
+
+  it('não envia a cotação da entrega ao modelo quando a entrega está desabilitada', () => {
+    const draft = emptyOrderDraft('draft-quote');
+    draft.fulfillment = 'DELIVERY';
+    draft.deliveryQuote = {
+      provider: 'uber',
+      externalId: 'quote-1',
+      feeCents: 1234,
+      currency: 'BRL',
+      quotedAt: '2026-12-04T10:00:00.000Z',
+    };
+    const base = {
+      history: [],
+      question: 'sim',
+      clarificationCount: 0,
+      orderDraft: draft,
+      missingOrder: ['fulfillment'],
+      uberMissing: [],
+    };
+    const disabled = decisionUserPrompt({
+      ...base,
+      orderContext: {
+        enabled: true,
+        deliveryEnabled: false,
+        pickupEnabled: true,
+        draft,
+        savedAddress: null,
+      },
+    });
+    expect(disabled).not.toContain('deliveryQuote');
+    expect(disabled).not.toContain('1234');
+    const enabled = decisionUserPrompt({
+      ...base,
+      orderContext: {
+        enabled: true,
+        deliveryEnabled: true,
+        pickupEnabled: true,
+        draft,
+        savedAddress: null,
+      },
+    });
+    expect(enabled).toContain('deliveryQuote');
+    expect(enabled).toContain('1234');
+  });
+
   it('preserva entradas dinâmicas essenciais dos builders', () => {
     expect(
       orderExtractionSystemPrompt({
         timeZone: 'America/Campo_Grande',
         currentDate: '04/12/2026',
         currentTime: '10:00',
+        deliveryEnabled: true,
+        pickupEnabled: true,
       }),
     ).toContain('Você extrai dados');
     expect(draftSystemPrompt(['Outros'])).toContain('"Outros"');

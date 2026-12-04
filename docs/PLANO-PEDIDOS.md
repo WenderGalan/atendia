@@ -387,6 +387,7 @@ Aviso compacto acima das mensagens quando `selected.conversation.order` existir:
 - `delivery/index.ts`: `getProvider`, `isProviderConfigured`.
 - Configuração: `deliveryQuoteEnabled` e `storeAddress` por conta; Customer ID, Client ID e Client Secret da Uber Direct na própria conta. O Client Secret é write-only: a API não o devolve no GET; deixar o campo vazio no PUT mantém o valor atual. O token OAuth é cacheado no servidor.
 - `Order.quote`: provedor, valor em centavos, moeda, ETA, distância, id externo, `quotedAt`, `expiresAt`; nunca float para dinheiro.
+- No fluxo de pedido, a cotação só é calculada e enviada quando a entrega está habilitada (`orderDeliveryEnabled`) e o rascunho é de entrega. Com retirada ou entrega desabilitada, nenhum valor de frete é exibido ao cliente, mesmo que a cotação Uber esteja configurada.
 - Rota `POST /api/orders/:id/quote` (rate limit próprio): valida endereço/entrega, chama o provedor, salva a cotação e devolve. Falha não bloqueia o pedido; mensagens em PT-BR.
 - UI: botão **Calcular entrega** no card, com valor/ETA/expiração; **Recalcular**; cotação expirada aparece como expirada e não deve ser tratada como atual. Nada é enviado ao cliente automaticamente.
 - Privacidade: enviar ao provedor só o mínimo; nunca logar endereço ou credenciais; logar id do pedido e status HTTP.

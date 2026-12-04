@@ -287,6 +287,8 @@ export function useAppController() {
     knowledgeSearch = ref(''),
     knowledgeCategory = ref(''),
     knowledgeEnabled = ref(''),
+    improvingTopicAnswer = ref(false),
+    topicAnswerImprovementError = ref(''),
     handoffCount = ref(0),
     draftQuestion = ref(''),
     draftNotes = ref(''),
@@ -298,6 +300,13 @@ export function useAppController() {
     qrMessage = ref(''),
     online = ref(navigator.onLine);
 
+  const topicAnswer = computed({
+    get: () => String(topicForm.value?.answer || ''),
+    set: (value: string) => {
+      if (topicForm.value) topicForm.value.answer = value;
+    },
+  });
+
   const {
     SpeechRecognitionClass,
     dictationField,
@@ -305,7 +314,7 @@ export function useAppController() {
     dictationError,
     cancelDictation,
     toggleDictation,
-  } = useDictation(draftQuestion, draftNotes);
+  } = useDictation(draftQuestion, draftNotes, topicAnswer);
 
   let ws: WebSocket | undefined;
 
@@ -2387,6 +2396,9 @@ export function useAppController() {
 
   function newTopic() {
     selectedSuggestion.value = null;
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    cancelDictation();
     topicForm.value = {
       title: '',
       categories: [],
@@ -2400,6 +2412,9 @@ export function useAppController() {
 
   function createSuggestedTopic(suggestion: OrderKnowledgeSuggestion) {
     selectedSuggestion.value = null;
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    cancelDictation();
     topicForm.value = {
       title: suggestion.title,
       categories: [...suggestion.categories],
@@ -2414,6 +2429,9 @@ export function useAppController() {
 
   function editTopic(t: any) {
     selectedSuggestion.value = null;
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    cancelDictation();
     topicForm.value = {
       ...t,
       categories: Array.isArray(t.categories) ? [...t.categories] : [],
@@ -2422,6 +2440,7 @@ export function useAppController() {
   }
 
   async function openDraftModal(clear = true) {
+    cancelDictation();
     if (clear) {
       draftQuestion.value = '';
       draftNotes.value = '';
@@ -2515,6 +2534,46 @@ export function useAppController() {
       );
       await focusTopicTitle();
     });
+  }
+
+  async function improveTopicAnswer() {
+    const form = topicForm.value;
+    if (!form || improvingTopicAnswer.value) return;
+    const text = String(form.answer || '').trim();
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    if (!text) {
+      topicAnswerImprovementError.value =
+        'Digite ou dite as informações verificadas antes de melhorar.';
+      return;
+    }
+    if (!settings.value?.aiConfigured) {
+      topicAnswerImprovementError.value = 'Configure a IA no servidor para melhorar o texto.';
+      return;
+    }
+    cancelDictation();
+    const title = String(form.title || '').trim();
+    const question = Array.isArray(form.alternativeQuestions)
+      ? String(form.alternativeQuestions[0] || '').trim()
+      : '';
+    improvingTopicAnswer.value = true;
+    try {
+      const result = await api('/knowledge/improve-answer', {
+        method: 'POST',
+        body: JSON.stringify({ text, title, question }),
+      });
+      if (topicForm.value !== form || String(form.answer || '').trim() !== text) {
+        topicAnswerImprovementError.value =
+          'O texto mudou durante a melhoria. Clique novamente para atualizar.';
+        return;
+      }
+      form.answer = result.text;
+      showToast('success', 'Informações melhoradas. Revise o texto e salve o tópico.');
+    } catch (e) {
+      topicAnswerImprovementError.value = (e as Error).message;
+    } finally {
+      improvingTopicAnswer.value = false;
+    }
   }
 
   function knowledgeRunIdFromLink(link?: string) {
@@ -2711,6 +2770,9 @@ export function useAppController() {
 
   function reviewSuggestion(item: TopicSuggestion) {
     selectedSuggestion.value = item;
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    cancelDictation();
     topicForm.value = {
       title: item.title,
       categories: categories.value.includes(item.category) ? [item.category] : [],
@@ -2725,6 +2787,9 @@ export function useAppController() {
 
   function cancelTopic() {
     topicForm.value = null;
+    topicAnswerImprovementError.value = '';
+    dictationError.value = '';
+    cancelDictation();
     if (selectedSuggestion.value) {
       selectedSuggestion.value = null;
       conversationModalOpen.value = true;
@@ -2960,6 +3025,8 @@ export function useAppController() {
     messageGenerationErrors,
     improvingFooter,
     footerImprovementError,
+    improvingTopicAnswer,
+    topicAnswerImprovementError,
     testingOpenrouter,
     scheduleComposerOpen,
     schedulePrompt,
@@ -3179,6 +3246,7 @@ export function useAppController() {
     saveTopic,
     deleteTopic,
     generateDraft,
+    improveTopicAnswer,
     openConversationModal,
     closeConversationModal,
     startConversationAnalysis,

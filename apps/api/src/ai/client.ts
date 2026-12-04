@@ -50,6 +50,12 @@ export const AI_TASKS = {
     maxCompletionTokens: 6000,
     timeoutMs: 60000,
   },
+  knowledgeImprove: {
+    reasoningEffort: 'low',
+    providerSort: 'throughput',
+    maxCompletionTokens: 1800,
+    timeoutMs: 20000,
+  },
   settingsMessage: {},
   attendantSchedule: { structured: 'json' },
   automaticFooter: {},

@@ -49,3 +49,14 @@ test('modal de sugestões não estoura a largura no mobile', async ({ page }) =>
   );
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('melhora as informações verificadas com IA no formulário do tópico', async ({ page }) => {
+  await loginDemo(page);
+  await page.getByRole('button', { name: 'Conhecimento', exact: true }).click();
+  await page.getByRole('button', { name: 'Novo tópico' }).click();
+  await page.locator('#topic-title').fill('Horário de atendimento');
+  await page.locator('#topic-answer').fill('abrimos de segunda a sexta das 8 as 18');
+  await page.getByRole('button', { name: 'Melhorar informações verificadas com IA' }).click();
+  await expect(page.locator('#topic-answer')).toHaveValue('Abrimos de segunda a sexta das 8 as 18');
+  await expect(page.getByText('Informações melhoradas')).toBeVisible();
+});
