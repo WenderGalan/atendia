@@ -664,6 +664,20 @@ export function useAppController() {
     if (selected.value?.simulation && !settings.value?.simulationEnabled) selected.value = null;
   }
 
+  function rateLimitMessage(response: Response) {
+    const retryAfter = Number(
+      response.headers.get('retry-after') || response.headers.get('x-ratelimit-reset') || 0,
+    );
+    if (!Number.isFinite(retryAfter) || retryAfter <= 0)
+      return 'Muitas solicitações. Aguarde alguns instantes e tente novamente.';
+    const seconds = Math.max(1, Math.round(retryAfter));
+    const wait =
+      seconds >= 90
+        ? `${Math.ceil(seconds / 60)} minutos`
+        : `${seconds} ${seconds === 1 ? 'segundo' : 'segundos'}`;
+    return `Muitas solicitações. Tente novamente em ${wait}.`;
+  }
+
   async function api(path: string, options: RequestInit = {}) {
     const request = () =>
       fetch('/api' + path, {
@@ -681,11 +695,8 @@ export function useAppController() {
     }
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
-      throw new Error(
-        r.status === 429
-          ? 'Muitas solicitações. Aguarde alguns segundos.'
-          : body.error || `Erro ${r.status}`,
-      );
+      if (r.status === 429) throw new Error(rateLimitMessage(r));
+      throw new Error(body.error || `Erro ${r.status}`);
     }
     return r.headers.get('content-type')?.includes('application/json') ? r.json() : r;
   }

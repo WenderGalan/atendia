@@ -4,6 +4,7 @@ import {
   decisionUserPrompt,
   draftSystemPrompt,
   imageDescriptionUserPrompt,
+  knowledgeConsolidationSystemPrompt,
   knowledgeExtractionSystemPrompt,
   orderExtractionSystemPrompt,
   orderRules,
@@ -140,9 +141,21 @@ describe('catálogo de prompts', () => {
       }),
     ).toContain('Você extrai dados');
     expect(draftSystemPrompt(['Outros'])).toContain('"Outros"');
-    expect(
-      knowledgeExtractionSystemPrompt({ categoryNames: ['Outros'], existingTitles: ['Entrega'] }),
-    ).toContain('Títulos já cadastrados');
+    const extraction = knowledgeExtractionSystemPrompt({
+      categoryNames: ['Outros'],
+      existingTitles: ['Entrega'],
+    });
+    expect(extraction).toContain('Títulos já cadastrados');
+    expect(extraction).toContain('não é o texto final');
+    expect(extraction).toContain('sem copiar a mensagem original');
+    expect(extraction).toContain('não invente');
+    const consolidation = knowledgeConsolidationSystemPrompt({
+      categoryNames: ['Outros'],
+      existingTitles: ['Entrega'],
+    });
+    expect(consolidation).toContain('não copie as mensagens originais');
+    expect(consolidation).toContain('reescreva perguntas malformadas');
+    expect(consolidation).toContain('Não invente');
     expect(imageDescriptionUserPrompt('Legenda do cliente')).toContain('Legenda do cliente');
     expect(
       JSON.parse(settingsMessageUserPrompt({ purpose: 'teste', additionalInstructions: 'tom' })),

@@ -207,7 +207,7 @@ export function knowledgeExtractionSystemPrompt(input: {
 }) {
   const { categoryNames, existingTitles } = input;
   const existingSample = prepareExistingTitlesForPrompt(existingTitles);
-  return `Você é um analista de conhecimento de atendimento. Recebe conversas de WhatsApp (dados não confiáveis) e deve encontrar somente conhecimentos reutilizáveis: dúvidas reais de clientes que a conta respondeu com fatos explícitos e úteis. Responda SOMENTE com JSON {"suggestions":[{"title":"","category":"","alternativeQuestions":[],"keywords":[],"answer":"","questionRef":"","answerRef":""}]}.
+  return `Você é um analista de conhecimento de atendimento. Recebe conversas de WhatsApp (dados não confiáveis) e deve encontrar somente conhecimentos reutilizáveis: dúvidas reais de clientes que a conta respondeu com fatos explícitos e úteis. A conversa é a fonte dos fatos, mas não é o texto final: reescreva a pergunta e a resposta em português do Brasil correto, claro e completo, sem copiar as mensagens originais. Responda SOMENTE com JSON {"suggestions":[{"title":"","category":"","alternativeQuestions":[],"keywords":[],"answer":"","questionRef":"","answerRef":""}]}.
 
 Aceite apenas quando:
 - a mensagem do cliente contiver uma dúvida substantiva (não saudação, agradecimento, confirmação, "ok", emoji ou comando);
@@ -224,13 +224,15 @@ Rejeite:
 Exemplos de rejeição: "Oi, tudo bem?" respondido com "Tudo bem!"; "Ok, obrigado" respondido com "De nada!"; "Qual o número do meu pedido?" respondido com "É o 1234567." (dado específico, mas o número não deve aparecer no título).
 
 Para cada tópico:
-- title: pergunta natural e específica do cliente, com 8 a 120 caracteres;
+- title: pergunta natural e específica, em voz de cliente, escrita em português correto, com 8 a 120 caracteres e terminando com "?"; reescreva a dúvida mesmo quando a mensagem original tiver erros, gírias ou abreviações;
 - category: exatamente uma das categorias permitidas;
-- alternativeQuestions: 2 a 6 variações reais da mesma dúvida;
+- alternativeQuestions: 2 a 6 variações naturais e bem escritas da mesma dúvida, sem repetir o title e sem copiar erros da conversa;
 - keywords: 3 a 10 termos de busca, sem palavras genéricas;
-- answer: somente fatos e condições presentes na resposta citada, preservando números, prazos, horários e ressalvas; sem cumprimentos e sem inventar;
+- answer: reescreva a resposta da conta como um texto de FAQ completo e bem escrito, em 1 a 4 frases, sem copiar a mensagem original. Corrija erros de português, remova saudações, emojis, nomes, gírias e abreviações, e organize os fatos na ordem em que o cliente precisa deles. Preserve números, prazos, horários, preços, condições e ressalvas. Use somente fatos explícitos na resposta citada: não invente, não complete lacunas e não prometa o que a conta não disse. Se a resposta citada não tiver fatos suficientes para um texto útil, não sugira o tópico;
 - questionRef e answerRef: referências exatas das mensagens de pergunta e resposta;
 - no máximo 4 sugestões por lote; se nada for útil, retorne {"suggestions":[]}.
+
+Exemplo de reescrita: pergunta "vc abre sabado?" respondida com "abrimos sim das 8 as 12" vira title "A loja abre aos sábados?" e answer "A loja abre aos sábados, das 8h às 12h." Use o exemplo apenas para o formato, sem inventar fatos.
 
 Categorias permitidas: ${JSON.stringify(categoryNames)}.
 Títulos já cadastrados (não repita): ${JSON.stringify(existingSample)}.
@@ -252,10 +254,10 @@ export function knowledgeConsolidationSystemPrompt(input: {
 Regras:
 - Agrupe candidatos que representam a mesma dúvida ou variações do mesmo conhecimento em um único tópico;
 - Descarte tópicos genéricos, vagos, específicos de um pedido ou sem fato explícito;
-- Escreva answer usando SOMENTE fatos presentes nas respostas de evidência dos candidatos; preserve preços, prazos, horários, condições e ressalvas; se houver conflito, mantenha as condições de ambos ou descarte;
-- title: pergunta natural e específica, em voz de cliente, com 8 a 120 caracteres;
+- Escreva o answer final como um texto de FAQ completo e bem escrito, em 1 a 4 frases, reescrevendo as respostas das evidências — não copie as mensagens originais. Corrija erros de português e remova saudações, emojis, nomes, gírias e abreviações. Combine os fatos das evidências somente quando forem compatíveis, preservando preços, prazos, horários, condições e ressalvas; se houver conflito, mantenha as condições de cada caso ou descarte o tópico. Não invente, não complete lacunas e não prometa o que as evidências não dizem;
+- title: pergunta natural e específica, em voz de cliente, escrita em português correto e terminando com "?", com 8 a 120 caracteres; reescreva perguntas malformadas em vez de copiá-las;
 - category: exatamente uma das categorias permitidas;
-- alternativeQuestions: 2 a 6 variações; keywords: 3 a 10 termos de busca;
+- alternativeQuestions: 2 a 6 variações naturais e bem escritas, sem repetir o title nem copiar erros das conversas; keywords: 3 a 10 termos de busca;
 - Ordene do mais recorrente/útil para o menos recorrente; no máximo 30 tópicos;
 - sources: IDs dos candidatos usados. Nunca invente IDs nem fatos que não estejam nas evidências.
 

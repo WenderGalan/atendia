@@ -112,7 +112,7 @@
 - Selecionar uma ou mais categorias no próprio formulário do tópico, podendo digitar e criar uma categoria nova sem sair da tela de Conhecimento.
 - Campos: `title`, `categories[]`, `alternativeQuestions[]`, `keywords[]`, `answer`, `enabled`, timestamps.
 - Geração de **rascunho** pela IA a partir de pergunta e notas/resposta fornecidas pelo usuário; **nunca salvar/publicar automaticamente**.
-- Sugestões de tópicos a partir de 1 a 100 conversas privadas recentes do WhatsApp conectado (padrão 20), usando trechos de texto com pergunta do cliente e resposta enviada pela conta. Mostrar os trechos de origem; cada sugestão passa por revisão e salvamento individual. Respostas da conta podem ter sido geradas pela automação, portanto não são consideradas fatos verificados sem revisão humana.
+- Sugestões de tópicos a partir de 1 a 100 conversas privadas recentes do WhatsApp conectado (padrão 20), usando trechos de texto com pergunta do cliente e resposta enviada pela conta. A IA reescreve a pergunta e a resposta em português correto e organizado, como texto de FAQ, sem copiar as mensagens originais e sem inventar fatos. Mostrar os trechos de origem; cada sugestão passa por revisão e salvamento individual. Respostas da conta podem ter sido geradas pela automação, portanto não são consideradas fatos verificados sem revisão humana.
 
 ### 4.4 Configurações
 - WhatsApp: sessão vinculada ao usuário, QR Code, status, conectar/desconectar/reconectar e feedback de erros.

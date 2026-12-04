@@ -101,7 +101,9 @@ function evidenceFor(item: any) {
           </h2>
           <p class="text-sm text-slate-500 mt-2">
             Analisamos as conversas privadas do período e buscamos dúvidas que a conta respondeu com
-            fatos úteis. A análise continua em segundo plano e você é avisado quando terminar.
+            fatos úteis. A IA reescreve a pergunta e a resposta em um texto de FAQ revisável, em vez
+            de copiar a conversa. A análise continua em segundo plano e você é avisado quando
+            terminar.
           </p>
         </div>
         <button

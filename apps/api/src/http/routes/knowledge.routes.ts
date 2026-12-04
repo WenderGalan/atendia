@@ -26,7 +26,9 @@ export function registerKnowledgeRoutes(app: FastifyInstance) {
     '/api/knowledge/suggest-from-conversations',
     {
       ...schema('Iniciar análise de tópicos pelas conversas', 'Knowledge'),
-      config: { rateLimit: { max: 3, timeWindow: '5 minutes' } },
+      // Reinícios enquanto há execução ativa reaproveitam a mesma análise (sem custo de IA);
+      // o limite protege contra rajadas de POSTs sem bloquear o uso normal.
+      config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
     },
     suggestFromConversations,
   );
