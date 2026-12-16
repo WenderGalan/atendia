@@ -5,6 +5,7 @@ import {
   fulfillmentPaymentSatisfied,
   normalizeMercadoPagoPayment,
   paymentIsSettled,
+  paymentCanBeDeleted,
   paymentLinkIsOpen,
   renderPaymentApprovedMessage,
   syncPaymentState,
@@ -97,6 +98,21 @@ describe('regras de pagamento', () => {
     expect(fulfillmentPaymentSatisfied({ paymentConfirmedAt: null }, null)).toBe(false);
     expect(fulfillmentPaymentSatisfied({}, { state: 'processing' })).toBe(false);
     expect(fulfillmentPaymentSatisfied({}, { state: 'paid' })).toBe(true);
+  });
+
+  it('permite excluir cobranças não pagas e pagas apenas em ambiente de teste', () => {
+    expect(paymentCanBeDeleted('awaiting')).toBe(true);
+    expect(paymentCanBeDeleted('expired')).toBe(true);
+    expect(paymentCanBeDeleted('paid')).toBe(false);
+    expect(paymentCanBeDeleted('paid_manual')).toBe(false);
+    expect(paymentCanBeDeleted('processing')).toBe(false);
+    expect(paymentCanBeDeleted('review')).toBe(false);
+    expect(paymentCanBeDeleted('paid', true)).toBe(true);
+    expect(paymentCanBeDeleted('paid_manual', true)).toBe(true);
+    expect(paymentCanBeDeleted('processing', true)).toBe(false);
+    expect(paymentCanBeDeleted('review', true)).toBe(false);
+    expect(paymentCanBeDeleted('refunded', true)).toBe(false);
+    expect(paymentCanBeDeleted('charged_back', true)).toBe(false);
   });
 
   it('renderiza link somente quando a cobrança existe e remove a linha vazia', () => {

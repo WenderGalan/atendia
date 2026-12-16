@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { schema } from '../openapi.js';
 import {
+  deletePayment,
   getPayment,
   listPayments,
   manualConfirmPayment,
@@ -15,6 +16,14 @@ import {
 export function registerPaymentsRoutes(app: FastifyInstance) {
   app.get('/api/payments', schema('Listar pagamentos', 'Payments'), listPayments);
   app.get('/api/payments/:id', schema('Detalhar pagamento', 'Payments'), getPayment);
+  app.delete(
+    '/api/payments/:id',
+    {
+      ...schema('Excluir cobrança', 'Payments'),
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    deletePayment,
+  );
   app.post(
     '/api/payments/provider/test',
     {

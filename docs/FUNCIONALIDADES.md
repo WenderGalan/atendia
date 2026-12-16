@@ -54,6 +54,7 @@ Indicadores de atendimento (atividade, IA e humano), pedidos (recebidos, conclu�
 - Permite copiar ou reenviar o link, reenviar a confirmação de pagamento, gerar outro link depois da validade e, com motivo e confirmação explícita, realizar ou desfazer uma confirmação manual auditada.
 - O valor confirmado libera a retirada e a solicitação de entrega. Pendência, revisão, estorno ou contestação bloqueiam novas etapas; uma entrega já iniciada não é desfeita.
 - A validade dos links é configurável. Ao expirar, o pedido ainda confirmado pode receber outro link somente depois de uma nova consulta ao provedor e sem pagamento em andamento.
+- Cobranças ainda não pagas podem ser excluídas pelo menu de ações, com confirmação. Em ambiente de teste, pagamentos já aprovados também podem ser excluídos. Antes da exclusão, a aplicação consulta o Mercado Pago e tenta encerrar o link aberto. Cobranças em processamento, em revisão, estornadas ou contestadas permanecem no histórico, e pagamentos aprovados em produção não podem ser excluídos.
 
 ### Conhecimento
 

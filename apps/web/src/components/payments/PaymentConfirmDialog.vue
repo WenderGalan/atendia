@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { LoaderCircle, X } from 'lucide-vue-next';
+import { LoaderCircle, Trash2, X } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import type { Payment } from '@/types/payments';
 
@@ -21,6 +21,7 @@ const title = computed(
       'resend-confirmation': 'Reenviar confirmação de pagamento',
       manual: 'Confirmar pagamento manualmente',
       reverse: 'Desfazer confirmação manual',
+      delete: 'Excluir cobrança',
     })[props.kind] || 'Confirmar ação',
 );
 const hint = computed(
@@ -37,6 +38,12 @@ const hint = computed(
         'A confirmação manual libera o pedido sem alterar o resultado do Mercado Pago. O motivo ficará registrado. Se o cliente também pagar pelo link, poderá haver cobrança duplicada.',
       reverse:
         'A confirmação manual será desfeita e o pedido voltará a depender do pagamento. O motivo ficará registrado.',
+      delete:
+        'A cobrança será removida do histórico. Se houver um link aberto, ele será encerrado no Mercado Pago antes da exclusão. ' +
+        (props.payment.testEnvironment
+          ? 'Neste ambiente de teste, pagamentos já aprovados também podem ser excluídos. '
+          : 'Somente cobranças ainda não pagas podem ser excluídas. ') +
+        'A exclusão não altera o pedido, não desfaz a confirmação e não estorna valores; mensagens já enviadas ao cliente não serão apagadas.',
     })[props.kind] || '',
 );
 const needsReason = computed(() => ['manual', 'reverse'].includes(props.kind));
@@ -115,9 +122,17 @@ function submit() {
           <button class="btn btn-light" type="button" :disabled="busy" @click="emit('close')">
             Cancelar
           </button>
-          <button class="btn" type="button" :disabled="busy" :aria-busy="busy" @click="submit">
+          <button
+            class="btn"
+            :class="{ 'btn-danger': kind === 'delete' }"
+            type="button"
+            :disabled="busy"
+            :aria-busy="busy"
+            @click="submit"
+          >
             <LoaderCircle v-if="busy" :size="16" class="spin" />
-            {{ busy ? 'Aguarde…' : 'Confirmar' }}
+            <Trash2 v-else-if="kind === 'delete'" :size="16" />
+            {{ busy ? 'Aguarde…' : kind === 'delete' ? 'Excluir cobrança' : 'Confirmar' }}
           </button>
         </div>
       </div>

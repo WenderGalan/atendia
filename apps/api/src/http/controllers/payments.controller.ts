@@ -5,6 +5,7 @@ import { config } from '../../config.js';
 import { MercadoPagoConnection, Order, Payment, userSettings } from '../../db/models.js';
 import {
   closeMercadoPagoPreference,
+  mercadoPagoConnectionIsTest,
   MercadoPagoError,
   searchMercadoPagoPayments,
   validateMercadoPagoToken,
@@ -16,6 +17,7 @@ import {
   currentPaymentLink,
   notifyPaymentTeam,
   paymentLinkIsOpen,
+  paymentCanBeDeleted,
   paymentStateLabel,
   paymentView,
   renderPaymentApprovedMessage,
@@ -44,6 +46,12 @@ async function connectionFor(payment: any) {
   return MercadoPagoConnection.findOne({
     _id: payment.connectionId,
     userId: payment.userId,
+  });
+}
+
+async function paymentViewFor(payment: any) {
+  return paymentView(payment, {
+    testEnvironment: mercadoPagoConnectionIsTest(await connectionFor(payment)),
   });
 }
 
@@ -112,7 +120,7 @@ export async function listPayments(req: FastifyRequest) {
     .lean();
   const hasMore = rows.length > pageSize;
   return {
-    items: rows.slice(0, pageSize).map(paymentView),
+    items: await Promise.all(rows.slice(0, pageSize).map(paymentViewFor)),
     nextCursor: hasMore ? query.cursor + pageSize : null,
   };
 }
@@ -123,7 +131,95 @@ export async function getPayment(req: FastifyRequest, reply: FastifyReply) {
   const order = await Order.findOne({ _id: payment.orderId, userId: id(req) })
     .select('status fulfillment delivery paymentConfirmedAt')
     .lean();
-  return { payment: paymentView(payment.toObject()), order: order || null };
+  return { payment: await paymentViewFor(payment.toObject()), order: order || null };
+}
+
+export async function deletePayment(req: FastifyRequest, reply: FastifyReply) {
+  const payment = await findPayment(req);
+  if (!payment) return error(reply, 404, 'Pagamento não encontrado.');
+  const connection = await connectionFor(payment);
+  const testEnvironment = mercadoPagoConnectionIsTest(connection);
+  const blockedMessage = testEnvironment
+    ? 'Pagamentos em processamento, em revisão, estornados ou contestados não podem ser excluídos.'
+    : 'Somente cobranças ainda não pagas podem ser excluídas. Pagamentos aprovados, em processamento ou em revisão permanecem no histórico.';
+  const allowedStates = testEnvironment
+    ? ['awaiting', 'rejected', 'expired', 'paid', 'paid_manual']
+    : ['awaiting', 'rejected', 'expired'];
+  if (!paymentCanBeDeleted(payment.state, testEnvironment))
+    return error(reply, 409, blockedMessage);
+  try {
+    await syncNow(payment, req.log);
+  } catch (err) {
+    if (err instanceof MercadoPagoError) return error(reply, err.status, err.message);
+    req.log.warn({ err, paymentId: String(payment._id) }, 'Payment delete check failed');
+    return error(reply, 502, 'Não foi possível consultar o pagamento no Mercado Pago agora.');
+  }
+  let fresh = await Payment.findOne({ _id: payment._id, userId: id(req) });
+  if (!fresh) return error(reply, 404, 'Pagamento não encontrado.');
+  if (!paymentCanBeDeleted(fresh.state, testEnvironment))
+    return error(
+      reply,
+      409,
+      'A cobrança mudou de situação e não pode mais ser excluída. Consulte a página novamente.',
+    );
+  const link = currentPaymentLink(fresh);
+  if (link && paymentLinkIsOpen(link)) {
+    let closed = false;
+    try {
+      if (!connection)
+        return error(
+          reply,
+          409,
+          'A conexão do pagamento não está disponível para encerrar o link.',
+        );
+      await closeMercadoPagoPreference(
+        { accessToken: connection.accessToken, webhookSecret: connection.webhookSecret },
+        link.preferenceId,
+      );
+      link.closedAt = new Date();
+      link.closeReason = 'cobrança excluída';
+      await fresh.save();
+      closed = true;
+    } catch (err) {
+      const testPaid =
+        testEnvironment && ['paid', 'paid_manual'].includes(String(fresh.state || ''));
+      req.log.warn(
+        { err, paymentId: String(fresh._id) },
+        'Could not close payment link for deletion',
+      );
+      if (!testPaid)
+        return error(
+          reply,
+          409,
+          'Não foi possível encerrar o link aberto no Mercado Pago. Tente novamente ou aguarde a validade terminar.',
+        );
+    }
+    if (closed) {
+      try {
+        await syncNow(fresh, req.log);
+      } catch (err) {
+        if (err instanceof MercadoPagoError) return error(reply, err.status, err.message);
+        return error(reply, 502, 'Não foi possível confirmar a situação do pagamento agora.');
+      }
+      fresh = await Payment.findOne({ _id: payment._id, userId: id(req) });
+      if (!fresh) return { ok: true };
+      if (!paymentCanBeDeleted(fresh.state, testEnvironment))
+        return error(
+          reply,
+          409,
+          'A cobrança recebeu uma atualização e não pode ser excluída. Consulte a página novamente.',
+        );
+    }
+  }
+  const removed = await Payment.findOneAndDelete({
+    _id: fresh._id,
+    userId: id(req),
+    state: { $in: allowedStates },
+  });
+  if (!removed)
+    return error(reply, 409, 'A cobrança mudou de situação e não pode mais ser excluída.');
+  emit(id(req), 'payment.updated', { id: String(fresh._id) });
+  return { ok: true };
 }
 
 export async function recheckPayment(req: FastifyRequest, reply: FastifyReply) {
@@ -132,7 +228,7 @@ export async function recheckPayment(req: FastifyRequest, reply: FastifyReply) {
   try {
     await syncNow(payment, req.log);
     const fresh = await Payment.findOne({ _id: payment._id, userId: id(req) }).lean();
-    return { payment: paymentView(fresh) };
+    return { payment: await paymentViewFor(fresh) };
   } catch (err) {
     if (err instanceof MercadoPagoError) return error(reply, err.status, err.message);
     req.log.warn({ err, paymentId: String(payment._id) }, 'Payment manual sync failed');
@@ -197,7 +293,7 @@ export async function reissuePaymentLink(req: FastifyRequest, reply: FastifyRepl
     syncPaymentState(fresh);
     await fresh.save();
     emit(id(req), 'payment.updated', { id: String(fresh._id) });
-    return { payment: paymentView(fresh.toObject()), link: newLink };
+    return { payment: await paymentViewFor(fresh.toObject()), link: newLink };
   } catch (err) {
     if (err instanceof MercadoPagoError) return error(reply, err.status, err.message);
     req.log.warn({ err, paymentId: String(fresh._id) }, 'Payment link reissue failed');
@@ -415,7 +511,7 @@ export async function manualConfirmPayment(req: FastifyRequest, reply: FastifyRe
     await userSettings(id(req)),
     req.log,
   );
-  return { payment: paymentView(fresh.toObject()) };
+  return { payment: await paymentViewFor(fresh.toObject()) };
 }
 
 export async function reverseManualPayment(req: FastifyRequest, reply: FastifyReply) {
@@ -450,7 +546,7 @@ export async function reverseManualPayment(req: FastifyRequest, reply: FastifyRe
   await payment.save();
   emit(id(req), 'payment.updated', { id: String(payment._id) });
   emit(id(req), 'order.updated', { _id: String(payment.orderId) });
-  return { payment: paymentView(payment.toObject()) };
+  return { payment: await paymentViewFor(payment.toObject()) };
 }
 
 export async function testMercadoPago(req: FastifyRequest, reply: FastifyReply) {

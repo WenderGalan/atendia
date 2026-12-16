@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createMercadoPagoPreference,
+  mercadoPagoConnectionIsTest,
   mercadoPagoSignature,
   mercadoPagoWebhookUrl,
   validateMercadoPagoToken,
@@ -10,6 +11,17 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('cliente Mercado Pago', () => {
+  it('identifica o ambiente de teste pela conexão e pelo usuário de teste', () => {
+    expect(mercadoPagoConnectionIsTest({ environment: 'test', accountLabel: 'Loja' })).toBe(true);
+    expect(
+      mercadoPagoConnectionIsTest({ environment: 'production', accountLabel: 'TESTUSER123' }),
+    ).toBe(true);
+    expect(
+      mercadoPagoConnectionIsTest({ environment: 'production', accountLabel: 'Loja Real' }),
+    ).toBe(false);
+    expect(mercadoPagoConnectionIsTest(null)).toBe(false);
+  });
+
   it('valida o token sem devolver o segredo', async () => {
     const fetch = vi
       .fn()

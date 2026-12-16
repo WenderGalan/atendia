@@ -132,6 +132,8 @@ A simulação só testa a entrega do aviso. Para alterar um pagamento, use o **I
 
 O pagamento usa o total do pedido, incluindo a entrega quando não isenta. Pagamentos pendentes não liberam a retirada nem a entrega; a confirmação pode vir pelo webhook ou pela consulta periódica e manual. Pagamentos manuais, links expirados, geração de outro link e reenvios ficam na página **Pagamentos**. Trocar o Access Token cria outra conexão, preservando as cobranças já emitidas; atualizar a chave do webhook mantém a URL já cadastrada.
 
+Cobranças ainda não pagas podem ser excluídas pelo menu de ações da página **Pagamentos**. Em ambiente de teste, pagamentos já aprovados também podem ser excluídos. A aplicação consulta o Mercado Pago e tenta encerrar o link aberto antes de removê-la. Cobranças em processamento, em revisão, estornadas ou contestadas permanecem no histórico, e pagamentos aprovados em produção não podem ser excluídos.
+
 Pedidos de simulação também podem gerar um link real do Checkout Pro, por exemplo com credenciais de teste. Nesse modo, a confirmação com o link e o aviso de pagamento aprovado aparecem na conversa de simulação, sem enviar mensagens ao WhatsApp. Em **Configurações → Pedidos**, os avisos ao registrar, confirmar e cancelar pedidos e a confirmação de pagamento vêm habilitados por padrão e podem ser desligados separadamente.
 
 Depois:

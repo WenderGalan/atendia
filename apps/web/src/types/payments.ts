@@ -47,6 +47,7 @@ export type PaymentAttempt = {
 };
 
 export type Payment = PaymentSummary & {
+  testEnvironment: boolean;
   orderId: string;
   orderNumber?: number | null;
   chatId: string;

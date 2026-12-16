@@ -72,6 +72,7 @@ async function runAction(payment: Payment, action: PaymentAction) {
     case 'recheck':
     case 'manual':
     case 'reverse':
+    case 'delete':
       openDialog(action, payment);
   }
 }
@@ -144,15 +145,25 @@ async function confirmDialog(payload: { reason: string; acceptRisk: boolean }) {
       manual: 'manual-confirm',
       reverse: 'manual-reverse',
     };
-    await request(`/payments/${encodeURIComponent(current.payment.id)}/${paths[current.kind]}`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...(current.kind === 'manual'
-          ? { acceptRisk: payload.acceptRisk, reason: payload.reason }
-          : {}),
-        ...(current.kind === 'reverse' ? { reason: payload.reason } : {}),
-      }),
-    });
+    const deleting = current.kind === 'delete';
+    await request(
+      `/payments/${encodeURIComponent(current.payment.id)}${
+        deleting ? '' : `/${paths[current.kind]}`
+      }`,
+      {
+        method: deleting ? 'DELETE' : 'POST',
+        ...(deleting
+          ? {}
+          : {
+              body: JSON.stringify({
+                ...(current.kind === 'manual'
+                  ? { acceptRisk: payload.acceptRisk, reason: payload.reason }
+                  : {}),
+                ...(current.kind === 'reverse' ? { reason: payload.reason } : {}),
+              }),
+            }),
+      },
+    );
     const messages: Record<string, string> = {
       recheck: 'Pagamento verificado.',
       reissue: 'Novo link gerado. Envie-o ao cliente quando quiser.',
@@ -160,6 +171,7 @@ async function confirmDialog(payload: { reason: string; acceptRisk: boolean }) {
       'resend-confirmation': 'Confirmação de pagamento enviada.',
       manual: 'Pagamento confirmado manualmente.',
       reverse: 'Confirmação manual desfeita.',
+      delete: 'Cobrança excluída.',
     };
     showToast('success', messages[current.kind] || 'Ação concluída.');
     dialog.value = null;

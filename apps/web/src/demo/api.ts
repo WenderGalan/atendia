@@ -91,6 +91,7 @@ const state = {
       orderValueCents: 12000,
       deliveryFeeCents: 1500,
       deliveryFeeWaived: false,
+      testEnvironment: true,
       state: 'awaiting',
       label: 'Aguardando pagamento',
       providerState: 'awaiting',
@@ -749,6 +750,24 @@ const routes: Route[] = [
       if (!payment) return fail('Pagamento não encontrado.', 404);
       const order = state.orders.find((item) => item._id === payment.orderId);
       return { payment, order: order || null };
+    },
+  },
+  {
+    method: 'DELETE',
+    path: /^\/payments\/([^/]+)$/,
+    handler: ({ params }) => {
+      const payment = state.payments.find((item) => item.id === params[0]);
+      if (!payment) return fail('Pagamento não encontrado.', 404);
+      if (
+        !['awaiting', 'rejected', 'expired'].includes(payment.state) &&
+        !(payment.testEnvironment && ['paid', 'paid_manual'].includes(payment.state))
+      )
+        return fail(
+          'Somente cobranças ainda não pagas podem ser excluídas. Pagamentos aprovados, em processamento ou em revisão permanecem no histórico.',
+          409,
+        );
+      state.payments = state.payments.filter((item) => item.id !== payment.id);
+      return { ok: true };
     },
   },
   ...[

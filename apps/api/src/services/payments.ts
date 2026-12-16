@@ -47,6 +47,14 @@ export function paymentIsSettled(state: string | null | undefined) {
   return state === 'paid' || state === 'paid_manual';
 }
 
+export function paymentCanBeDeleted(state: string | null | undefined, testEnvironment = false) {
+  const value = String(state || '');
+  return (
+    ['awaiting', 'rejected', 'expired'].includes(value) ||
+    (testEnvironment && ['paid', 'paid_manual'].includes(value))
+  );
+}
+
 export function isPaymentReviewState(state: string) {
   return ['review', 'charged_back', 'refunded', 'partially_refunded'].includes(state);
 }
@@ -412,7 +420,7 @@ export async function createPaymentLinkForCharge(input: CreateLinkInput) {
   return payment.links[payment.links.length - 1];
 }
 
-export function paymentView(payment: any) {
+export function paymentView(payment: any, options: { testEnvironment?: boolean } = {}) {
   const current = currentPaymentLink(payment);
   return {
     id: String(payment._id),
@@ -427,6 +435,7 @@ export function paymentView(payment: any) {
     deliveryFeeCents: payment.deliveryFeeCents || 0,
     deliveryFeeWaived: !!payment.deliveryFeeWaived,
     state: payment.state,
+    testEnvironment: !!options.testEnvironment,
     label: paymentStateLabel(payment.state),
     providerState: payment.providerState || payment.state,
     providerLabel: paymentStateLabel(payment.providerState || payment.state),

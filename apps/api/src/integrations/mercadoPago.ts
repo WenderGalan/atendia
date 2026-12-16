@@ -51,6 +51,15 @@ export function mercadoPagoEnvironment(token: string, accountLabel = ''): 'test'
     : 'production';
 }
 
+export function mercadoPagoConnectionIsTest(
+  connection: { environment?: string | null; accountLabel?: string | null } | null | undefined,
+) {
+  return (
+    !!connection &&
+    (connection.environment === 'test' || /^TESTUSER/i.test(connection.accountLabel || ''))
+  );
+}
+
 export function mercadoPagoWebhookUrl(connectionId: string, publicApiUrl = config.PUBLIC_API_URL) {
   const base = String(publicApiUrl || '')
     .trim()

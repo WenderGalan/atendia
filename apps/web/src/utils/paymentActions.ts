@@ -1,5 +1,5 @@
 import type { Component } from 'vue';
-import { Copy, FileSearch, Pencil, RefreshCw, Send, Undo2 } from 'lucide-vue-next';
+import { Copy, FileSearch, Pencil, RefreshCw, Send, Trash2, Undo2 } from 'lucide-vue-next';
 import type { Payment } from '@/types/payments';
 import type { ActionSheetItem } from '@/types/ui';
 
@@ -11,6 +11,7 @@ export type PaymentAction =
   | 'recheck'
   | 'manual'
   | 'reverse'
+  | 'delete'
   | 'details';
 
 export function paymentSettled(payment: Payment) {
@@ -37,6 +38,13 @@ function paymentCanReissue(payment: Payment) {
 function paymentCanConfirmManually(payment: Payment) {
   return (
     !paymentSettled(payment) && !payment.manualResolution?.active && !paymentNeedsReview(payment)
+  );
+}
+
+export function paymentCanDelete(payment: Payment) {
+  return (
+    ['awaiting', 'rejected', 'expired'].includes(payment.state) ||
+    (payment.testEnvironment && ['paid', 'paid_manual'].includes(payment.state))
   );
 }
 
@@ -115,5 +123,13 @@ export function paymentMenuItems(
     label: options.expanded ? 'Ocultar detalhes' : 'Ver detalhes',
     icon: FileSearch,
   });
+  if (paymentCanDelete(payment))
+    menuItems.push({
+      key: 'delete',
+      label: 'Excluir cobrança',
+      icon: Trash2,
+      disabled: options.busy,
+      danger: true,
+    });
   return menuItems;
 }
