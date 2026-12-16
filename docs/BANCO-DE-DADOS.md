@@ -32,6 +32,9 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 | `knowledge_topics` | Base de conhecimento (perguntas e respostas) | `userId` | Removida com a conta |
 | `knowledge_categories` | Categorias normalizadas do conhecimento | `userId` + `normalizedName` único | Removida com a conta |
 | `orders` | Pedidos estruturados e seu ciclo de vida | `userId` + `draftId` único | Sem TTL; removida com a conta |
+| `mercado_pago_connections` | Credenciais validadas das contas do Mercado Pago | `userId` | Sem TTL; necessária para cobranças históricas |
+| `payments` | Cobrança de cada pedido e histórico de links e tentativas | `userId` + `orderId` único | Sem TTL; removida com a conta |
+| `payment_events` | Fila persistente de notificações do Mercado Pago | `connectionId` + pagamento do provedor | Mantém o último estado por recurso; remoção com a conta |
 | `customer_addresses` | Último endereço de entrega por conversa | `userId` + `chatId` único | Removida com a conta e ao limpar a simulação |
 | `deliveries` | Entregas avulsas solicitadas à Uber | `userId` | Sem TTL; removida com a conta |
 | `automation_jobs` | Fila de trabalhos atrasados (respostas e inatividade) | `conversationId` | Sem TTL; removida com a conta |
@@ -74,16 +77,17 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 - IA: `historyLimit`, `responseDelaySeconds`, `temperature`, `reasoningEffort`, `additionalInstructions` e `automaticReplyFooter`.
 - Mensagens e comandos: mensagens de handoff, assunção, encerramento, inatividade, pedido e entrega; `commandAssume` e `commandClose`.
 - Inatividade: `inactivityHours`, avisos e mensagem de encerramento.
-- Notificações da equipe: `handoffNotifyEnabled` (encaminhamento para atendente), `orderNotifyEnabled` (pedido aguardando confirmação), `orderScheduledNotifyEnabled`/`orderScheduledNotifyMinutes` (pedido programado avisado minutos antes do horário), `knowledgeCompletedNotifyEnabled` (análise de conversas concluída), `knowledgeFailedNotifyEnabled` (falha na análise) e `waitingAlertEnabled`/`waitingAlertMinutes` (aviso de espera longa uma vez por espera). Todos os interruptores ficam ligados por padrão quando o campo não existe; o aviso de pedido programado usa 60 minutos quando o campo de minutos não existe.
-- Pedidos: `ordersEnabled`, modalidades de entrega/retirada, `orderSequence`, `deliverySequence` e mensagens do ciclo do pedido.
+- Notificações da equipe: `handoffNotifyEnabled` (encaminhamento para atendente), `orderNotifyEnabled` (pedido aguardando confirmação), `orderScheduledNotifyEnabled`/`orderScheduledNotifyMinutes` (pedido programado avisado minutos antes do horário), `knowledgeCompletedNotifyEnabled` (análise de conversas concluída), `knowledgeFailedNotifyEnabled` (falha na análise), `paymentNotifyEnabled` (pagamentos) e `waitingAlertEnabled`/`waitingAlertMinutes` (aviso de espera longa uma vez por espera). Todos os interruptores ficam ligados por padrão quando o campo não existe; o aviso de pedido programado usa 60 minutos quando o campo de minutos não existe.
+- Pedidos: `ordersEnabled`, modalidades de entrega/retirada, `orderSequence`, `deliverySequence`, mensagens do ciclo do pedido e os padrões automáticos `orderReceivedNotifyEnabled`, `orderConfirmedNotifyEnabled` e `orderCanceledNotifyEnabled`, todos ligados quando ausentes. A mensagem ao registrar só é enviada se o padrão estiver ligado; os avisos ao confirmar e ao cancelar usam o padrão para marcar o aviso de cada atendimento, que ainda pode ser alterado pela equipe.
 - Entregas: `deliveryQuoteEnabled`, notificações para a equipe e para o cliente, textos por status e credenciais da Uber.
+- Pagamento: `mercadoPagoEnabled`, `mercadoPagoConnectionId`, `mercadoPagoLinkExpiryMinutes`, `paymentNotifyEnabled`, `paymentCustomerNotifyEnabled` e `paymentApprovedMessage`. O padrão é desabilitado, validade de 24 horas e avisos de pagamento e confirmação ao cliente habilitados quando ausentes.
 - Loja: `storeAddress`, usado como endereço de retirada nas cotações e entregas.
 
 **Índices:**
 
 - `{ userId: 1 }`, único: leitura e atualização da configuração da conta; também serve ao upsert de `userSettings`.
 
-**Dados sensíveis:** `uberClientSecret` e `uberWebhookSecret` são segredos do servidor, ficam no documento e são mascarados nas respostas da API. Nunca devem aparecer em logs, notificações ou no frontend.
+**Dados sensíveis:** `uberClientSecret` e `uberWebhookSecret` são segredos do servidor, ficam no documento e são mascarados nas respostas da API. Nunca devem aparecer em logs, notificações ou no frontend. As credenciais do Mercado Pago ficam em `mercado_pago_connections`, referenciadas apenas pelo identificador.
 
 **Quem usa:** praticamente todas as rotas autenticadas, o motor de atendimento, a simulação, a cotação/entrega e o webhook da Uber.
 
@@ -229,6 +233,7 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 - Entrega: `quote` (cotação) e `delivery` (status, entregador, URL de rastreio e datas).
 - Valores: `orderValueCents`, `deliveryFeeCents`, `deliveryFeeWaived`, `totalCents`, `paymentConfirmedAt` e `packageWeightKg`. `deliveryFeeWaived` indica que o atendente isentou a entrega na confirmação; nesse caso `deliveryFeeCents` fica zerado e `totalCents` soma apenas o pedido.
 - Ciclo: `status` (`AWAITING_REVIEW`, `CONFIRMED`, `COMPLETED`, `CANCELED`), `confirmedAt`, `completedAt`, `canceledAt` e `cancelReason`.
+- Controle: `confirmationLockToken` e `confirmationLockedUntil` impedem confirmações simultâneas e expiram sem intervenção manual.
 
 **Índices:**
 
@@ -380,6 +385,51 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 **Quem usa:** rotas de sugestões, worker em segundo plano e central de notificações.
 
 **Retenção:** mantém no máximo as 10 últimas execuções por conta e expira as concluídas após 30 dias. Também é removida com a conta.
+
+### `mercado_pago_connections`
+
+**Para que serve:** guarda uma credencial validada do Mercado Pago, separada por conta. Uma troca de token cria outra conexão, preservando a anterior para as cobranças e links já emitidos. O segredo do webhook pode ser cadastrado ou atualizado na mesma conexão para manter a URL já configurada no Mercado Pago.
+
+**Campos principais:** `userId`, `accountId`, `accountLabel`, `environment`, `accessToken`, `webhookSecret`, `validatedAt` e `webhookVerifiedAt`. Os segredos nunca são devolvidos pela API nem registrados em logs.
+
+**Índices:** `{ userId: 1, createdAt: -1 }` para localizar as conexões da conta.
+
+**Retenção:** não há TTL. A conexão antiga não deve ser removida enquanto existir cobrança que dependa dela. É removida com a conta.
+
+### `payments`
+
+**Para que serve:** registra a cobrança de um pedido pelo Checkout Pro, o valor congelado, os links emitidos e as tentativas informadas pelo provedor. Um pagamento manual é uma resolução separada e auditável, não uma tentativa falsa do provedor.
+
+**Campos principais:**
+
+- Identificação e valor: `userId`, `orderId`, `orderNumber`, `chatId`, `contactName`, `connectionId`, `currency`, `orderValueCents`, `deliveryFeeCents`, `deliveryFeeWaived` e `amountCents`.
+- Situação: `state` é a situação efetiva exibida; `providerState` é a derivada das tentativas do provedor. `paidAmountCents`, `paidAt` e `stateUpdatedAt` guardam o resultado financeiro.
+- Links: `links[]` com `preferenceId`, `checkoutUrl`, `expiresAt`, `createdAt`, `closedAt` e `closeReason`. `linkDeliveryStatus` acompanha a mensagem inicial.
+- Provedor: `attempts[]` normaliza pagamento, status, valores, moeda, método e datas. `lastSyncedAt` e `syncLockedUntil` controlam a sincronização.
+- Mensagem: `customerConfirmationStatus`, data e erro do envio da confirmação ao cliente.
+- Manual: `manualResolution` mantém a decisão ativa, motivo, autor, data e verificação do provedor; `manualAudit[]` preserva confirmações e desfazimentos, mesmo depois de inativos.
+
+**Índices:**
+
+- `{ userId: 1, orderId: 1 }`, único: uma cobrança por pedido e busca durante a confirmação e o webhook.
+- `{ userId: 1, createdAt: -1 }`: listagem das mais recentes.
+- `{ userId: 1, state: 1, createdAt: -1 }`: filtro por situação.
+
+**Retenção:** sem TTL; necessário para acompanhar estornos e contestações. Removida com a conta.
+
+### `payment_events`
+
+**Para que serve:** caixa de entrada persistente para sincronizações acionadas pelo webhook, com nova tentativa e bloqueio contra processamento simultâneo. O status recebido no aviso não é usado para liberar o pedido.
+
+**Campos principais:** `userId`, `connectionId`, `providerPaymentId`, `status` (`pending`, `processing`, `done`, `failed`), `attempts`, `nextAttemptAt`, `lockedUntil` e `lastError`.
+
+**Índices:**
+
+- `{ connectionId: 1, providerPaymentId: 1 }`, único: um trabalho por pagamento e conexão; um novo aviso reabre o mesmo trabalho.
+- `{ status: 1, nextAttemptAt: 1 }`: busca dos próximos trabalhos e recuperação de bloqueios vencidos.
+- `{ userId: 1, createdAt: -1 }`: manutenção e remoção por conta.
+
+**Retenção:** guarda o último estado por pagamento do provedor; é removida junto com a conta.
 
 ## Estratégia de índices
 

@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { config } from '../../config.js';
-import { Order, Settings, StandaloneDelivery } from '../../db/models.js';
+import { MercadoPagoConnection, Order, Settings, StandaloneDelivery } from '../../db/models.js';
 import { emit, onWahaEvent } from '../../services/engine.js';
 import {
   applyUberDeliveryToOrder,
@@ -12,6 +12,51 @@ import {
 import { deliveryNotices } from '../../delivery/statusNotice.js';
 import { notifyDeliveryStatus } from '../../delivery/notifyDeliveryStatus.js';
 import { safeEqual } from '../../utils/security.js';
+import {
+  mercadoPagoSignatureParts,
+  verifyMercadoPagoSignature,
+} from '../../integrations/mercadoPago.js';
+import { registerPaymentEvent } from '../../services/paymentWebhookWorker.js';
+
+export async function mercadoPagoWebhook(req: FastifyRequest, reply: FastifyReply) {
+  const connectionId = String((req.params as any)?.connectionId || '');
+  if (!mongoose.isValidObjectId(connectionId)) {
+    reply.code(401);
+    return { error: 'Notificação não autorizada.' };
+  }
+  const connection = await MercadoPagoConnection.findOne({ _id: connectionId });
+  const query = (req.query || {}) as Record<string, unknown>;
+  const body = (req.body || {}) as any;
+  const dataId = String(body?.data?.id || (query['data.id'] as string) || body?.id || '').trim();
+  const type = String(query.type || query.topic || body?.type || body?.action || '').toLowerCase();
+  const signature = mercadoPagoSignatureParts(String(req.headers['x-signature'] || ''));
+  const requestId = String(req.headers['x-request-id'] || '');
+  if (
+    !connection ||
+    !dataId ||
+    !verifyMercadoPagoSignature({
+      secret: connection.webhookSecret,
+      signature: String(req.headers['x-signature'] || ''),
+      requestId,
+      dataId,
+      ts: signature.ts,
+    })
+  ) {
+    reply.code(401);
+    return { error: 'Notificação não autorizada.' };
+  }
+  await MercadoPagoConnection.updateOne(
+    { _id: connection._id },
+    { $set: { webhookVerifiedAt: new Date() } },
+  );
+  if (!type.includes('payment')) return { ok: true, ignored: true };
+  await registerPaymentEvent({
+    userId: String(connection.userId),
+    connectionId: String(connection._id),
+    providerPaymentId: dataId,
+  });
+  return { ok: true };
+}
 
 export async function uberWebhook(req: FastifyRequest, reply: FastifyReply) {
   const body = req.body as any;

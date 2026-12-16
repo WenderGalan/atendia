@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bell, BookOpen, Hand, Package, Truck } from 'lucide-vue-next';
+import { Bell, BookOpen, CreditCard, Hand, Package, Truck } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import DeliveryNotificationSettings from '@/components/settings/DeliveryNotificationSettings.vue';
 
@@ -168,6 +168,27 @@ const { settings } = useAppContext();
         </div>
       </header>
       <DeliveryNotificationSettings />
+    </section>
+
+    <section class="notification-settings-group" aria-labelledby="notifications-payments-title">
+      <header class="notification-settings-heading">
+        <span class="notification-settings-icon" aria-hidden="true">
+          <CreditCard :size="18" />
+        </span>
+        <div>
+          <h3 id="notifications-payments-title">Pagamentos</h3>
+          <p>Avisos de pagamentos aprovados, em revisão, estornados ou contestados.</p>
+        </div>
+      </header>
+      <label class="settings-toggle">
+        <input type="checkbox" v-model="settings.paymentNotifyEnabled" />
+        <span>
+          <b>Atualizações de pagamento do Mercado Pago</b>
+          <small>
+            Quando um pedido é pago ou precisa de atenção, avisamos a equipe na central e no push.
+          </small>
+        </span>
+      </label>
     </section>
   </div>
 </template>

@@ -20,6 +20,7 @@ export function registerAuthHook(app: FastifyInstance) {
       path === '/api/health' ||
       path === '/api/webhooks/waha' ||
       path === '/api/webhooks/uber' ||
+      path.startsWith('/api/webhooks/mercado-pago/') ||
       (process.env.NODE_ENV !== 'production' &&
         (path.startsWith('/docs') || path.startsWith('/documentation')))
     )

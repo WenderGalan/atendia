@@ -99,15 +99,18 @@ const settingsSchema = new Schema(
       default:
         'Perfeito! Registrei seu pedido e enviei para um atendente confirmar. Ele responde por aqui.',
     },
+    orderReceivedNotifyEnabled: { type: Boolean, default: true },
     orderConfirmedMessage: {
       type: String,
       default:
         'Seu pedido foi confirmado pelo atendente. Em breve, seguimos com os detalhes por aqui.',
     },
+    orderConfirmedNotifyEnabled: { type: Boolean, default: true },
     orderCanceledMessage: {
       type: String,
       default: 'Seu pedido foi cancelado. Se precisar de algo, é só chamar por aqui.',
     },
+    orderCanceledNotifyEnabled: { type: Boolean, default: true },
     deliveryQuoteEnabled: { type: Boolean, default: false },
     uberCustomerId: { type: String, default: '' },
     uberClientId: { type: String, default: '' },
@@ -146,6 +149,16 @@ const settingsSchema = new Schema(
     deliveryCanceledMessage: {
       type: String,
       default: 'A entrega foi cancelada. A equipe vai continuar o atendimento por aqui.',
+    },
+    mercadoPagoEnabled: { type: Boolean, default: false },
+    mercadoPagoConnectionId: { type: Schema.Types.ObjectId, ref: 'MercadoPagoConnection' },
+    mercadoPagoLinkExpiryMinutes: { type: Number, default: 1440, min: 15, max: 10080 },
+    paymentNotifyEnabled: { type: Boolean, default: true },
+    paymentCustomerNotifyEnabled: { type: Boolean, default: true },
+    paymentApprovedMessage: {
+      type: String,
+      default:
+        'Recebemos o pagamento do pedido #{{numero_pedido}} no valor de {{valor}}. Obrigado!',
     },
     storeAddress: { type: orderAddressSubSchema, default: () => emptyOrderAddress() },
   },
@@ -334,6 +347,8 @@ const orderSchema = new Schema(
     totalCents: { type: Number, default: 0, min: 0 },
     packageWeightKg: { type: Number, min: 0, max: 20 },
     paymentConfirmedAt: Date,
+    confirmationLockToken: { type: String, default: '' },
+    confirmationLockedUntil: Date,
     confirmedAt: Date,
     completedAt: Date,
     canceledAt: Date,
@@ -351,6 +366,145 @@ orderSchema.index({ userId: 1, 'delivery.status': 1, completedAt: -1 });
 orderSchema.index({ 'delivery.externalId': 1 }, { sparse: true });
 orderSchema.index({ userId: 1, draftId: 1 }, { unique: true });
 export const Order = mongoose.model('Order', orderSchema, 'orders');
+
+const mercadoPagoConnectionSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    accountId: { type: String, required: true },
+    accountLabel: { type: String, default: '' },
+    environment: { type: String, enum: ['test', 'production'], default: 'production' },
+    accessToken: { type: String, required: true },
+    webhookSecret: { type: String, default: '' },
+    validatedAt: { type: Date, default: Date.now },
+    webhookVerifiedAt: Date,
+  },
+  opts,
+);
+mercadoPagoConnectionSchema.index({ userId: 1, createdAt: -1 });
+export const MercadoPagoConnection = mongoose.model(
+  'MercadoPagoConnection',
+  mercadoPagoConnectionSchema,
+  'mercado_pago_connections',
+);
+
+const paymentLinkSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    preferenceId: { type: String, required: true },
+    checkoutUrl: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    createdAt: { type: Date, default: Date.now },
+    closedAt: Date,
+    closeReason: { type: String, default: '' },
+  },
+  { _id: false },
+);
+const paymentAttemptSchema = new Schema(
+  {
+    providerPaymentId: { type: String, required: true },
+    status: { type: String, default: '' },
+    statusDetail: { type: String, default: '' },
+    amountCents: { type: Number, default: 0 },
+    refundedCents: { type: Number, default: 0 },
+    currency: { type: String, default: 'BRL' },
+    methodId: { type: String, default: '' },
+    paymentTypeId: { type: String, default: '' },
+    dateCreated: { type: String, default: '' },
+    dateApproved: { type: String, default: '' },
+    dateLastUpdated: { type: String, default: '' },
+    eligible: { type: Boolean, default: true },
+    reviewReason: { type: String, default: '' },
+  },
+  { _id: false },
+);
+const paymentManualResolutionSchema = new Schema(
+  {
+    active: { type: Boolean, default: false },
+    reason: { type: String, default: '' },
+    createdAt: Date,
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    providerState: { type: String, default: '' },
+    providerVerified: { type: Boolean, default: false },
+    reversedAt: Date,
+    reversedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    reverseReason: { type: String, default: '' },
+  },
+  { _id: false },
+);
+const paymentAuditSchema = new Schema(
+  {
+    action: { type: String, enum: ['manual-confirm', 'manual-reverse'], required: true },
+    at: { type: Date, required: true },
+    by: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    reason: { type: String, default: '' },
+    providerState: { type: String, default: '' },
+    providerVerified: { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+const paymentSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    orderId: { type: Schema.Types.ObjectId, required: true, ref: 'Order' },
+    orderNumber: Number,
+    chatId: { type: String, default: '' },
+    contactName: { type: String, default: '' },
+    connectionId: { type: Schema.Types.ObjectId, required: true, ref: 'MercadoPagoConnection' },
+    currency: { type: String, default: 'BRL' },
+    orderValueCents: { type: Number, default: 0, min: 0 },
+    deliveryFeeCents: { type: Number, default: 0, min: 0 },
+    deliveryFeeWaived: { type: Boolean, default: false },
+    amountCents: { type: Number, required: true, min: 0 },
+    state: { type: String, default: 'awaiting' },
+    providerState: { type: String, default: 'awaiting' },
+    links: { type: [paymentLinkSchema], default: [] },
+    attempts: { type: [paymentAttemptSchema], default: [] },
+    paidAmountCents: { type: Number, default: 0 },
+    paidAt: Date,
+    stateUpdatedAt: { type: Date, default: Date.now },
+    lastSyncedAt: Date,
+    syncLockedUntil: Date,
+    linkDeliveryStatus: {
+      type: String,
+      enum: ['pending', 'sending', 'sent', 'failed', 'skipped'],
+      default: 'pending',
+    },
+    linkDeliveryError: { type: String, default: '' },
+    linkDeliveryAt: Date,
+    customerConfirmationStatus: {
+      type: String,
+      enum: ['pending', 'sending', 'sent', 'failed', 'skipped'],
+      default: 'pending',
+    },
+    customerConfirmationError: { type: String, default: '' },
+    customerConfirmationAt: Date,
+    manualResolution: { type: paymentManualResolutionSchema, default: () => ({}) },
+    manualAudit: { type: [paymentAuditSchema], default: [] },
+  },
+  opts,
+);
+paymentSchema.index({ userId: 1, orderId: 1 }, { unique: true });
+paymentSchema.index({ userId: 1, createdAt: -1 });
+paymentSchema.index({ userId: 1, state: 1, createdAt: -1 });
+export const Payment = mongoose.model('Payment', paymentSchema, 'payments');
+
+const paymentEventSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    connectionId: { type: Schema.Types.ObjectId, required: true, ref: 'MercadoPagoConnection' },
+    providerPaymentId: { type: String, required: true },
+    status: { type: String, enum: ['pending', 'processing', 'done', 'failed'], default: 'pending' },
+    attempts: { type: Number, default: 0 },
+    nextAttemptAt: { type: Date, default: Date.now },
+    lockedUntil: Date,
+    lastError: { type: String, default: '' },
+  },
+  opts,
+);
+paymentEventSchema.index({ connectionId: 1, providerPaymentId: 1 }, { unique: true });
+paymentEventSchema.index({ status: 1, nextAttemptAt: 1 });
+paymentEventSchema.index({ userId: 1, createdAt: -1 });
+export const PaymentEvent = mongoose.model('PaymentEvent', paymentEventSchema, 'payment_events');
 
 const customerAddressSchema = new Schema(
   {
@@ -460,11 +614,13 @@ const notificationSchema = new Schema(
     chatId: { type: String, default: '' },
     link: { type: String, default: '' },
     readAt: { type: Date, default: null },
+    dedupeKey: { type: String },
   },
   opts,
 );
 notificationSchema.index({ userId: 1, createdAt: -1 });
 notificationSchema.index({ userId: 1, readAt: 1 });
+notificationSchema.index({ userId: 1, dedupeKey: 1 }, { unique: true, sparse: true });
 export const UserNotification = mongoose.model(
   'UserNotification',
   notificationSchema,

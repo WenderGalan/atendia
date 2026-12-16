@@ -39,6 +39,7 @@ export type OrderTurnInput = {
   defaultState?: string;
   timeZone?: string;
   receivedMessage: string;
+  receivedMessageEnabled?: boolean;
 };
 
 export type OrderTurnResult = {
@@ -280,7 +281,10 @@ export function applyOrderTurn(input: OrderTurnInput): OrderTurnResult {
       recommended,
       complete,
       action: 'confirm',
-      reply: orderReceivedMessage(input.receivedMessage, buildOrderSummary(draft, summaryOptions)),
+      reply:
+        input.receivedMessageEnabled === false
+          ? ''
+          : orderReceivedMessage(input.receivedMessage, buildOrderSummary(draft, summaryOptions)),
     };
   }
 

@@ -1,7 +1,13 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../../config.js';
-import { AutomationJob, Conversation, Settings, userSettings } from '../../db/models.js';
+import {
+  AutomationJob,
+  Conversation,
+  MercadoPagoConnection,
+  Settings,
+  userSettings,
+} from '../../db/models.js';
 import {
   generateAttendantSchedule,
   generateSettingsMessage,
@@ -17,11 +23,22 @@ import { DELIVERY_DEFAULT_MESSAGES } from '../../delivery/statusNotice.js';
 import { normalizeWaitingAlertMinutes, waitingAlertEnabled } from '../../services/waitingAlerts.js';
 import { normalizeOrderScheduledNotifyMinutes } from '../../services/orderScheduleAlerts.js';
 import { notificationEnabled } from '../../services/notifications.js';
+import {
+  MercadoPagoError,
+  mercadoPagoWebhookUrl,
+  validateMercadoPagoToken,
+} from '../../integrations/mercadoPago.js';
 import { id } from '../context.js';
 import { settingsInput } from '../schemas/settings.schema.js';
 
 export async function getSettings(req: FastifyRequest) {
   const s = (await userSettings(id(req))).toObject() as any;
+  const connection = s.mercadoPagoConnectionId
+    ? await MercadoPagoConnection.findOne({
+        _id: s.mercadoPagoConnectionId,
+        userId: id(req),
+      }).lean()
+    : null;
   const uberClientSecretSet = !!s.uberClientSecret;
   const uberWebhookSecretSet = !!s.uberWebhookSecret;
   delete s.openRouterApiKeyEncrypted;
@@ -46,6 +63,34 @@ export async function getSettings(req: FastifyRequest) {
     deliveryInTransitMessage: s.deliveryInTransitMessage || DELIVERY_DEFAULT_MESSAGES.in_transit,
     deliveryDeliveredMessage: s.deliveryDeliveredMessage || DELIVERY_DEFAULT_MESSAGES.delivered,
     deliveryCanceledMessage: s.deliveryCanceledMessage || DELIVERY_DEFAULT_MESSAGES.canceled,
+    mercadoPagoEnabled: s.mercadoPagoEnabled === true,
+    mercadoPagoConnectionId: connection ? String(connection._id) : '',
+    mercadoPagoAccountLabel: connection?.accountLabel || '',
+    mercadoPagoEnvironment: connection
+      ? connection.environment === 'test' || /^TESTUSER/i.test(connection.accountLabel || '')
+        ? 'test'
+        : 'production'
+      : '',
+    mercadoPagoAccessTokenSet: !!connection?.accessToken,
+    mercadoPagoWebhookSecretSet: !!connection?.webhookSecret,
+    mercadoPagoWebhookVerifiedAt: connection?.webhookVerifiedAt || null,
+    mercadoPagoWebhookUrl: connection ? mercadoPagoWebhookUrl(String(connection._id)) : '',
+    mercadoPagoPublicApiConfigured: !!config.PUBLIC_API_URL,
+    mercadoPagoConfigured: !!(
+      connection &&
+      connection.accessToken &&
+      connection.webhookSecret &&
+      config.PUBLIC_API_URL
+    ),
+    mercadoPagoLinkExpiryMinutes: s.mercadoPagoLinkExpiryMinutes || 1440,
+    paymentNotifyEnabled: notificationEnabled(s.paymentNotifyEnabled),
+    orderReceivedNotifyEnabled: s.orderReceivedNotifyEnabled !== false,
+    orderConfirmedNotifyEnabled: s.orderConfirmedNotifyEnabled !== false,
+    orderCanceledNotifyEnabled: s.orderCanceledNotifyEnabled !== false,
+    paymentCustomerNotifyEnabled: s.paymentCustomerNotifyEnabled !== false,
+    paymentApprovedMessage:
+      s.paymentApprovedMessage ||
+      'Recebemos o pagamento do pedido #{{numero_pedido}} no valor de {{valor}}. Obrigado!',
     attendantScheduleEnabled: s.attendantScheduleEnabled || false,
     attendantSchedule:
       s.attendantSchedule?.length === 7 ? s.attendantSchedule : emptyAttendantSchedule(),
@@ -93,10 +138,83 @@ export async function updateSettings(req: FastifyRequest) {
     orderScheduledNotifyMinutes: orderScheduledNotifyMinutesInput,
     knowledgeCompletedNotifyEnabled: knowledgeCompletedNotifyEnabledInput,
     knowledgeFailedNotifyEnabled: knowledgeFailedNotifyEnabledInput,
+    paymentNotifyEnabled: paymentNotifyEnabledInput,
     waitingAlertEnabled: enabledWaitingAlert,
     waitingAlertMinutes: waitingAlertMinutesInput,
+    mercadoPagoAccessToken,
+    mercadoPagoWebhookSecret,
     ...settingsUpdate
   } = data;
+  let connectionId = old.mercadoPagoConnectionId ?? null;
+  const oldConnection = connectionId
+    ? await MercadoPagoConnection.findOne({ _id: connectionId, userId: id(req) })
+    : null;
+  const suppliedToken = mercadoPagoAccessToken.trim();
+  const suppliedWebhookSecret = mercadoPagoWebhookSecret.trim();
+  const paymentSettingsFailure = (message: string, status = 400) =>
+    Object.assign(new Error(message), { statusCode: status });
+  if (suppliedToken) {
+    let account;
+    try {
+      account = await validateMercadoPagoToken(suppliedToken);
+    } catch (error) {
+      if (error instanceof MercadoPagoError)
+        throw paymentSettingsFailure(error.message, error.status === 401 ? 400 : error.status);
+      throw error;
+    }
+    if (
+      oldConnection &&
+      oldConnection.accountId === account.id &&
+      oldConnection.accessToken === suppliedToken
+    ) {
+      // A mesma credencial mantém a conexão e, principalmente, a URL do webhook já
+      // cadastrada no Mercado Pago. O segredo pode ser cadastrado depois do token.
+      oldConnection.accountLabel = account.label;
+      oldConnection.environment = account.environment;
+      oldConnection.validatedAt = new Date();
+      if (suppliedWebhookSecret && suppliedWebhookSecret !== oldConnection.webhookSecret) {
+        oldConnection.webhookSecret = suppliedWebhookSecret;
+        oldConnection.set('webhookVerifiedAt', null);
+      }
+      await oldConnection.save();
+    } else {
+      const webhookSecret =
+        suppliedWebhookSecret ||
+        (oldConnection?.accountId === account.id ? oldConnection.webhookSecret : '') ||
+        '';
+      const connection = await MercadoPagoConnection.create({
+        userId: id(req),
+        accountId: account.id,
+        accountLabel: account.label,
+        environment: account.environment,
+        accessToken: suppliedToken,
+        webhookSecret,
+        validatedAt: new Date(),
+      });
+      connectionId = connection._id;
+    }
+  } else if (
+    suppliedWebhookSecret &&
+    oldConnection &&
+    suppliedWebhookSecret !== oldConnection.webhookSecret
+  ) {
+    oldConnection.webhookSecret = suppliedWebhookSecret;
+    oldConnection.set('webhookVerifiedAt', null);
+    await oldConnection.save();
+  }
+  if (data.mercadoPagoEnabled) {
+    const activeConnection = connectionId
+      ? await MercadoPagoConnection.findOne({ _id: connectionId, userId: id(req) }).lean()
+      : null;
+    if (!activeConnection?.accessToken || !activeConnection?.webhookSecret)
+      throw paymentSettingsFailure(
+        'Configure e valide as credenciais do Mercado Pago antes de habilitar.',
+      );
+    if (!config.PUBLIC_API_URL)
+      throw paymentSettingsFailure(
+        'Configure a URL pública da API antes de habilitar o Mercado Pago.',
+      );
+  }
   if (data.automationEnabled && (!config.OPENROUTER_API_KEY || !config.OPENROUTER_TEXT_MODEL))
     throw new Error('Configure OpenRouter no .env antes de ativar a IA');
   if (
@@ -114,6 +232,7 @@ export async function updateSettings(req: FastifyRequest) {
     {
       $set: {
         ...settingsUpdate,
+        ...(connectionId ? { mercadoPagoConnectionId: connectionId } : {}),
         handoffNotifyEnabled:
           handoffNotifyEnabledInput ?? notificationEnabled(old.handoffNotifyEnabled),
         orderNotifyEnabled: orderNotifyEnabledInput ?? notificationEnabled(old.orderNotifyEnabled),
@@ -128,6 +247,8 @@ export async function updateSettings(req: FastifyRequest) {
         knowledgeFailedNotifyEnabled:
           knowledgeFailedNotifyEnabledInput ??
           notificationEnabled(old.knowledgeFailedNotifyEnabled),
+        paymentNotifyEnabled:
+          paymentNotifyEnabledInput ?? notificationEnabled(old.paymentNotifyEnabled),
         waitingAlertEnabled: enabledWaitingAlert ?? waitingAlertEnabled(old.waitingAlertEnabled),
         waitingAlertMinutes:
           waitingAlertMinutesInput ?? normalizeWaitingAlertMinutes(old.waitingAlertMinutes),

@@ -1,4 +1,4 @@
-const CACHE = 'atendia-shell-v11';
+const CACHE = 'atendia-shell-v12';
 const SHELL = [
   '/',
   '/favicon-64.png',

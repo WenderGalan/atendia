@@ -4,6 +4,7 @@ import {
   MessageCircle,
   Package,
   Truck,
+  CreditCard,
   BookOpen,
   ChartNoAxesCombined,
   LogOut,
@@ -25,6 +26,7 @@ import HomePage from '@/pages/HomePage.vue';
 import InboxPage from '@/pages/InboxPage.vue';
 import OrdersPage from '@/pages/OrdersPage.vue';
 import DeliveriesPage from '@/pages/DeliveriesPage.vue';
+import PaymentsPage from '@/pages/PaymentsPage.vue';
 import KnowledgePage from '@/pages/KnowledgePage.vue';
 import SettingsPage from '@/pages/SettingsPage.vue';
 import AccountPage from '@/pages/AccountPage.vue';
@@ -50,6 +52,7 @@ const {
   error,
   navOrdersEnabled,
   navDeliveryEnabled,
+  navPaymentsEnabled,
   busy,
   signingOut,
   handoffCount,
@@ -199,6 +202,15 @@ const mobileSubtitle = desktopSubtitle;
           Entregas
         </button>
         <button
+          v-if="navPaymentsEnabled"
+          class="side-link"
+          :class="{ active: page === 'payments' }"
+          @click="setPage('payments')"
+        >
+          <CreditCard :size="19" />
+          Pagamentos
+        </button>
+        <button
           class="side-link"
           :class="{ active: page === 'knowledge' }"
           @click="setPage('knowledge')"
@@ -273,6 +285,7 @@ const mobileSubtitle = desktopSubtitle;
       <InboxPage v-else-if="page === 'inbox'" />
       <OrdersPage v-else-if="page === 'orders'" />
       <DeliveriesPage v-else-if="page === 'deliveries'" />
+      <PaymentsPage v-else-if="page === 'payments' && navPaymentsEnabled" />
       <KnowledgePage v-else-if="page === 'knowledge'" />
       <SettingsPage v-else-if="page === 'settings'" />
       <AccountPage v-else />

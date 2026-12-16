@@ -57,6 +57,9 @@ export const settingsInput = z
       .string()
       .max(1000)
       .default('Seu pedido foi cancelado. Se precisar de algo, é só chamar por aqui.'),
+    orderReceivedNotifyEnabled: z.boolean().default(true),
+    orderConfirmedNotifyEnabled: z.boolean().default(true),
+    orderCanceledNotifyEnabled: z.boolean().default(true),
     deliveryQuoteEnabled: z.boolean().default(false),
     uberCustomerId: z.string().max(200).default(''),
     uberClientId: z.string().max(200).default(''),
@@ -99,6 +102,18 @@ export const settingsInput = z
       .string()
       .max(1000)
       .default('A entrega foi cancelada. A equipe vai continuar o atendimento por aqui.'),
+    mercadoPagoEnabled: z.boolean().default(false),
+    mercadoPagoAccessToken: z.string().max(500).default(''),
+    mercadoPagoWebhookSecret: z.string().max(300).default(''),
+    mercadoPagoLinkExpiryMinutes: z.number().int().min(15).max(10080).default(1440),
+    paymentNotifyEnabled: z.boolean().optional(),
+    paymentCustomerNotifyEnabled: z.boolean().default(true),
+    paymentApprovedMessage: z
+      .string()
+      .max(1000)
+      .default(
+        'Recebemos o pagamento do pedido #{{numero_pedido}} no valor de {{valor}}. Obrigado!',
+      ),
     storeAddress: z.preprocess((value) => value ?? {}, orderAddressInput),
   })
   .superRefine((data, ctx) => {

@@ -5,7 +5,10 @@ vi.mock('../../src/services/engine.js', () => ({ emit: vi.fn() }));
 
 import { Simulation } from '../../src/db/models.js';
 import { emit } from '../../src/services/engine.js';
-import { finishSimulationOrderReview } from '../../src/services/simulationChat.js';
+import {
+  finishSimulationOrderReview,
+  finishSimulationPaymentConfirmation,
+} from '../../src/services/simulationChat.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -18,6 +21,18 @@ beforeEach(() => {
 });
 
 describe('avisos de pedido na simulação', () => {
+  it('mostra a confirmação de pagamento mesmo quando a simulação está com a IA', async () => {
+    const simulation = simulationDoc('AI');
+    vi.mocked(Simulation.findOne).mockResolvedValue(simulation as any);
+    const sent = await finishSimulationPaymentConfirmation('user-1', 'Pagamento confirmado!');
+    expect(sent).toBe(true);
+    expect(simulation.messages[0]).toMatchObject({
+      body: 'Pagamento confirmado!',
+      action: 'payment-confirmed',
+      reason: 'Pagamento de simulação confirmado',
+    });
+  });
+
   it('exibe o aviso e devolve a simulação para a IA', async () => {
     const simulation = simulationDoc('WAITING_HUMAN');
     vi.mocked(Simulation.findOne).mockResolvedValue(simulation as any);

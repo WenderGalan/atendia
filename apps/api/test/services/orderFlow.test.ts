@@ -151,6 +151,21 @@ describe('fluxo de coleta do pedido', () => {
     expect(first.action).toBe('confirm');
   });
 
+  it('registra o pedido sem a mensagem automática quando o aviso está desligado', () => {
+    const draft = draftWith();
+    draft.stage = 'confirming';
+    const result = applyOrderTurn({
+      draft,
+      decision: decision({ intent: 'confirm' }),
+      question: 'sim',
+      lastReply: 'Posso registrar este pedido?',
+      ...base,
+      receivedMessageEnabled: false,
+    });
+    expect(result.action).toBe('confirm');
+    expect(result.reply).toBe('');
+  });
+
   it('não confirma quando o cliente faz outra pergunta no resumo', () => {
     const draft = draftWith();
     draft.stage = 'confirming';

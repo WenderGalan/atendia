@@ -188,25 +188,29 @@ export function useAppController() {
       return {
         orders: raw.orders === true,
         deliveries: raw.deliveries === true,
+        payments: raw.payments === true,
       };
     } catch {
-      return { orders: false, deliveries: false };
+      return { orders: false, deliveries: false, payments: false };
     }
   }
 
   const cachedNav = readNavCache();
   const navOrdersEnabled = ref(cachedNav.orders);
   const navDeliveryEnabled = ref(cachedNav.deliveries);
+  const navPaymentsEnabled = ref(cachedNav.payments);
 
   function syncNavCache(data: any) {
     navOrdersEnabled.value = !!data?.ordersEnabled;
     navDeliveryEnabled.value = !!data?.deliveryQuoteEnabled;
+    navPaymentsEnabled.value = !!data?.mercadoPagoEnabled;
     try {
       localStorage.setItem(
         navCacheKey,
         JSON.stringify({
           orders: navOrdersEnabled.value,
           deliveries: navDeliveryEnabled.value,
+          payments: navPaymentsEnabled.value,
         }),
       );
     } catch {}
@@ -363,7 +367,6 @@ export function useAppController() {
     ordersSearch = ref(''),
     ordersCursor = ref<number | null>(0),
     orderSavingId = ref(''),
-    orderNoticeDefault = ref(true),
     deliveries = ref<DeliveryItem[]>([]),
     deliveriesLoading = ref(false),
     deliveriesError = ref(''),
@@ -1027,6 +1030,8 @@ export function useAppController() {
     if (value === 'orders' && settings.value && !settings.value.ordersEnabled) value = 'home';
     if (value === 'deliveries' && settings.value && !settings.value.deliveryQuoteEnabled)
       value = 'home';
+    if (value === 'payments' && settings.value && !settings.value.mercadoPagoEnabled)
+      value = 'home';
     page.value = value;
     if (updateUrl && window.location.hash !== `#${value}`)
       window.history.pushState(null, '', `#${value}`);
@@ -1065,6 +1070,13 @@ export function useAppController() {
     () => settings.value?.deliveryQuoteEnabled,
     (enabled) => {
       if (settings.value && !enabled && page.value === 'deliveries') setPage('home', false);
+    },
+  );
+
+  watch(
+    () => settings.value?.mercadoPagoEnabled,
+    (enabled) => {
+      if (settings.value && !enabled && page.value === 'payments') setPage('home', false);
     },
   );
 
@@ -1379,6 +1391,7 @@ export function useAppController() {
       orderValueCents: number;
       paymentConfirmed: boolean;
       waiveDeliveryFee: boolean;
+      chargeCustomer: boolean;
     },
   ) {
     if (orderSavingId.value) return false;
@@ -1388,21 +1401,28 @@ export function useAppController() {
         method: 'POST',
         body: JSON.stringify(input),
       });
-      orderNoticeDefault.value = input.notify;
       const isSimulation = order.origin === 'simulation';
       showToast(
         result.noticeSent === false ? 'warning' : 'success',
         result.noticeSent === false
-          ? isSimulation
-            ? 'Pedido confirmado, mas o aviso não foi exibido na simulação.'
-            : 'Pedido confirmado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
-          : input.notify
+          ? input.chargeCustomer
             ? isSimulation
-              ? 'Pedido confirmado e aviso exibido na simulação.'
-              : 'Pedido confirmado e cliente avisado.'
+              ? 'Pedido de simulação confirmado, mas o link não foi exibido na conversa.'
+              : 'Pedido confirmado, mas a mensagem com o link não foi enviada pelo WhatsApp. Reenvie em Pagamentos.'
             : isSimulation
-              ? 'Pedido confirmado sem aviso na simulação.'
-              : 'Pedido confirmado sem avisar o cliente.',
+              ? 'Pedido confirmado, mas o aviso não foi exibido na simulação.'
+              : 'Pedido confirmado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
+          : input.chargeCustomer
+            ? isSimulation
+              ? 'Pedido de simulação confirmado e link exibido na conversa de simulação.'
+              : 'Pedido confirmado e link de pagamento enviado ao cliente.'
+            : input.notify
+              ? isSimulation
+                ? 'Pedido confirmado e aviso exibido na simulação.'
+                : 'Pedido confirmado e cliente avisado.'
+              : isSimulation
+                ? 'Pedido confirmado sem aviso na simulação.'
+                : 'Pedido confirmado sem avisar o cliente.',
       );
       await loadOrders();
       await loadChats();
@@ -1423,7 +1443,6 @@ export function useAppController() {
         method: 'POST',
         body: JSON.stringify(input),
       });
-      orderNoticeDefault.value = input.notify;
       const isSimulation = order.origin === 'simulation';
       showToast(
         result.noticeSent === false ? 'warning' : 'success',
@@ -1513,7 +1532,11 @@ export function useAppController() {
   }
 
   async function requestDelivery(order: Order, weightKg: number) {
-    if (!order.paymentConfirmedAt) {
+    if (
+      !(order.payment
+        ? ['paid', 'paid_manual'].includes(order.payment.state)
+        : order.paymentConfirmedAt)
+    ) {
       showToast('error', 'Confirme o pagamento antes de solicitar a entrega.');
       return false;
     }
@@ -1644,11 +1667,17 @@ export function useAppController() {
     }
   }
 
-  async function signIn() {
+  async function signIn(credentials?: { login: string; password: string }) {
+    const submittedLogin = String(credentials?.login ?? login.value).trim();
+    const submittedPassword = String(credentials?.password ?? password.value);
+    if (!submittedLogin || !submittedPassword) {
+      error.value = 'Informe o login e a senha.';
+      return;
+    }
     await act(async () => {
       me.value = await api('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ login: login.value, password: password.value }),
+        body: JSON.stringify({ login: submittedLogin, password: submittedPassword }),
       });
       localStorage.setItem(authHintKey, '1');
       password.value = '';
@@ -1689,6 +1718,7 @@ export function useAppController() {
       localStorage.removeItem(navCacheKey);
       navOrdersEnabled.value = false;
       navDeliveryEnabled.value = false;
+      navPaymentsEnabled.value = false;
       me.value = null;
       selected.value = null;
       settings.value = null;
@@ -2303,6 +2333,15 @@ export function useAppController() {
       return;
     }
     if (invalidOrderScheduledNotifyMinutes) settings.value.orderScheduledNotifyMinutes = 60;
+    const paymentExpiryMinutes = Number(settings.value.mercadoPagoLinkExpiryMinutes);
+    if (
+      !Number.isInteger(paymentExpiryMinutes) ||
+      paymentExpiryMinutes < 15 ||
+      paymentExpiryMinutes > 10080
+    ) {
+      showToast('error', 'Informe a validade do link entre 15 minutos e 7 dias.');
+      return;
+    }
     await act(async () => {
       await api('/settings', { method: 'PUT', body: JSON.stringify(settings.value) });
       showToast('success', 'Configurações salvas');
@@ -2950,6 +2989,13 @@ export function useAppController() {
         scheduleHomeRefresh();
         return;
       }
+      if (msg.event === 'payment.updated') {
+        window.dispatchEvent(new CustomEvent('atendia:payments-changed'));
+        if (page.value === 'orders') loadOrders().catch(() => {});
+        if (page.value === 'deliveries') loadDeliveries().catch(() => {});
+        scheduleHomeRefresh();
+        return;
+      }
       if (
         msg.event === 'order.created' ||
         msg.event === 'order.updated' ||
@@ -3177,6 +3223,7 @@ export function useAppController() {
     settings,
     navOrdersEnabled,
     navDeliveryEnabled,
+    navPaymentsEnabled,
     accountSaving,
     passwordSaving,
     session,
@@ -3281,7 +3328,6 @@ export function useAppController() {
     ordersSearch,
     ordersCursor,
     orderSavingId,
-    orderNoticeDefault,
     loadOrders,
     scheduleOrderSearch,
     setOrdersStatus,

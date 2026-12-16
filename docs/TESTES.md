@@ -43,5 +43,5 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
-VITE_DEMO=true npm run build -w @atendia/web
+npm run build:demo
 ```

@@ -30,9 +30,14 @@ const confirmedVariables: MessageVariable[] = [
   { token: 'total', label: 'Total', sample: 'R$ 135,00' },
   { token: 'valor_pedido', label: 'Valor do pedido', sample: 'R$ 120,00' },
   { token: 'entrega', label: 'Entrega', sample: 'R$ 15,00' },
+  { token: 'link_pagamento', label: 'Link de pagamento', sample: 'Link do Mercado Pago' },
 ];
 const canceledVariables: MessageVariable[] = [
   { token: 'motivo', label: 'Motivo', sample: 'Sem estoque' },
+];
+const paymentApprovedVariables: MessageVariable[] = [
+  { token: 'numero_pedido', label: 'Número do pedido', sample: '1042' },
+  { token: 'valor', label: 'Valor pago', sample: 'R$ 135,00' },
 ];
 
 const knowledgeIcons: Record<string, Component> = {
@@ -115,6 +120,13 @@ function iconFor(id: string) {
         :rows="3"
         hint="Enviada pela IA quando o pedido é registrado e encaminhado ao atendente."
       />
+      <label class="settings-toggle">
+        <input type="checkbox" v-model="settings.orderReceivedNotifyEnabled" />
+        <span>
+          <b>Enviar esta mensagem automaticamente</b>
+          <small>Quando a IA registra o pedido, o aviso de recebimento é enviado ao cliente.</small>
+        </span>
+      </label>
       <MessageEditor
         id="order-confirmed-message"
         label="Mensagem ao confirmar"
@@ -123,6 +135,13 @@ function iconFor(id: string) {
         :rows="3"
         hint="Enviada quando o atendente confirma e escolhe avisar o cliente. Sem variável de total, o total é acrescentado ao final. Com a entrega isenta, a variável Entrega mostra “gratuito” em vez do valor."
       />
+      <label class="settings-toggle">
+        <input type="checkbox" v-model="settings.orderConfirmedNotifyEnabled" />
+        <span>
+          <b>Marcar o aviso ao cliente por padrão</b>
+          <small>A equipe ainda pode marcar ou desmarcar o aviso ao confirmar cada pedido.</small>
+        </span>
+      </label>
       <MessageEditor
         id="order-canceled-message"
         label="Mensagem ao cancelar"
@@ -130,6 +149,31 @@ function iconFor(id: string) {
         :variables="canceledVariables"
         :rows="3"
         hint="Sem o motivo, a linha com a variável é removida. Se a mensagem ficar em branco, a opção de notificar fica indisponível."
+      />
+      <label class="settings-toggle">
+        <input type="checkbox" v-model="settings.orderCanceledNotifyEnabled" />
+        <span>
+          <b>Marcar o aviso ao cliente por padrão</b>
+          <small>A equipe ainda pode marcar ou desmarcar o aviso ao cancelar cada pedido.</small>
+        </span>
+      </label>
+      <label class="settings-toggle">
+        <input type="checkbox" v-model="settings.paymentCustomerNotifyEnabled" />
+        <span>
+          <b>Enviar confirmação automática de pagamento</b>
+          <small>
+            Enviada uma vez pelo WhatsApp quando o Mercado Pago confirmar o pagamento. Uma falha não
+            desfaz a confirmação e pode ser reenviada em Pagamentos.
+          </small>
+        </span>
+      </label>
+      <MessageEditor
+        id="payment-approved-message"
+        label="Mensagem ao confirmar pagamento"
+        v-model="settings.paymentApprovedMessage"
+        :variables="paymentApprovedVariables"
+        :rows="3"
+        hint="Usa os dados da cobrança confirmada. Se ficar em branco, o envio automático fica desabilitado."
       />
     </div>
 

@@ -1,6 +1,7 @@
 import {
   Bell,
   Bot,
+  CreditCard,
   Hand,
   MessageCircle,
   Package,
@@ -33,6 +34,12 @@ export const settingsSections = [
     label: 'Entrega',
     description: 'Uber Direct, cotação e endereço',
     icon: Truck,
+  },
+  {
+    id: 'payment',
+    label: 'Pagamento',
+    description: 'Mercado Pago e cobrança pelo Checkout Pro',
+    icon: CreditCard,
   },
   {
     id: 'ai',

@@ -12,14 +12,14 @@ const emit = defineEmits<{
   (event: 'cancel', payload: { notify: boolean; reason: string }): void;
 }>();
 
-const { settings, formatWhatsappPhone, orderNoticeDefault } = useAppContext();
+const { settings, formatWhatsappPhone } = useAppContext();
 
 const message = computed(() => String(settings.value?.orderCanceledMessage || '').trim());
 const reason = ref('');
 const previewMessage = computed(() => renderOrderCanceledMessage(message.value, reason.value));
 const simulation = computed(() => props.order.origin === 'simulation');
 const canNotify = computed(() => !!previewMessage.value);
-const notify = ref(!!previewMessage.value && orderNoticeDefault.value);
+const notify = ref(!!previewMessage.value && settings.value?.orderCanceledNotifyEnabled !== false);
 const orderNumber = computed(() =>
   props.order.number ? String(props.order.number) : props.order._id.slice(-6),
 );

@@ -155,8 +155,11 @@ export type DemoSettings = {
   orderDeliveryEnabled: boolean;
   orderPickupEnabled: boolean;
   orderReceivedMessage: string;
+  orderReceivedNotifyEnabled: boolean;
   orderConfirmedMessage: string;
+  orderConfirmedNotifyEnabled: boolean;
   orderCanceledMessage: string;
+  orderCanceledNotifyEnabled: boolean;
   deliveryQuoteEnabled: boolean;
   deliveryNotifyRequested: boolean;
   deliveryNotifyPickup: boolean;
@@ -173,6 +176,21 @@ export type DemoSettings = {
   deliveryInTransitMessage: string;
   deliveryDeliveredMessage: string;
   deliveryCanceledMessage: string;
+  mercadoPagoEnabled: boolean;
+  mercadoPagoAccessToken: string;
+  mercadoPagoWebhookSecret: string;
+  mercadoPagoAccessTokenSet: boolean;
+  mercadoPagoWebhookSecretSet: boolean;
+  mercadoPagoAccountLabel: string;
+  mercadoPagoEnvironment: 'test' | 'production' | '';
+  mercadoPagoWebhookUrl: string;
+  mercadoPagoConfigured: boolean;
+  mercadoPagoConnectionId: string;
+  mercadoPagoWebhookVerifiedAt?: string | null;
+  mercadoPagoLinkExpiryMinutes: number;
+  paymentNotifyEnabled: boolean;
+  paymentCustomerNotifyEnabled: boolean;
+  paymentApprovedMessage: string;
   uberCustomerId: string;
   uberClientId: string;
   uberClientSecret: string;
@@ -887,9 +905,12 @@ export const initialSettings: DemoSettings = {
   orderPickupEnabled: true,
   orderReceivedMessage:
     'Perfeito! Registrei seu pedido e enviei para um atendente confirmar. Ele responde por aqui.',
+  orderReceivedNotifyEnabled: true,
   orderConfirmedMessage:
-    'Seu pedido foi confirmado pelo atendente. Em breve, seguimos com os detalhes por aqui.',
+    'Seu pedido foi confirmado pelo atendente. Em breve, seguimos com os detalhes por aqui.\nPague pelo link: {{link_pagamento}}',
+  orderConfirmedNotifyEnabled: true,
   orderCanceledMessage: 'Seu pedido foi cancelado. Se precisar de algo, é só chamar por aqui.',
+  orderCanceledNotifyEnabled: true,
   deliveryQuoteEnabled: true,
   deliveryNotifyRequested: true,
   deliveryNotifyPickup: true,
@@ -910,6 +931,22 @@ export const initialSettings: DemoSettings = {
   deliveryDeliveredMessage: 'Sua entrega chegou! Seu pedido foi finalizado.',
   deliveryCanceledMessage:
     'A entrega foi cancelada. A equipe vai continuar o atendimento por aqui.',
+  mercadoPagoEnabled: true,
+  mercadoPagoAccessToken: '',
+  mercadoPagoWebhookSecret: '',
+  mercadoPagoAccessTokenSet: true,
+  mercadoPagoWebhookSecretSet: true,
+  mercadoPagoAccountLabel: 'Conta de demonstração',
+  mercadoPagoEnvironment: 'test',
+  mercadoPagoWebhookUrl: 'https://api.exemplo.com.br/api/webhooks/mercado-pago/demo',
+  mercadoPagoConfigured: true,
+  mercadoPagoConnectionId: 'demo-connection',
+  mercadoPagoWebhookVerifiedAt: isoAgo(2 * HOUR),
+  mercadoPagoLinkExpiryMinutes: 1440,
+  paymentNotifyEnabled: true,
+  paymentCustomerNotifyEnabled: true,
+  paymentApprovedMessage:
+    'Recebemos o pagamento do pedido #{{numero_pedido}} no valor de {{valor}}. Obrigado!',
   uberCustomerId: 'demo-customer',
   uberClientId: 'demo-client',
   uberClientSecret: '',

@@ -33,6 +33,30 @@ export async function createNotification(userId: string, payload: PushPayload, k
   });
 }
 
+export async function createNotificationOnce(
+  userId: string,
+  payload: PushPayload,
+  kind: string,
+  dedupeKey: string,
+) {
+  try {
+    const existing = await UserNotification.findOne({ userId, dedupeKey }).lean();
+    if (existing) return null;
+    return await UserNotification.create({
+      userId,
+      kind,
+      title: payload.title,
+      body: payload.body,
+      chatId: payload.chatId || '',
+      link: payload.link || '',
+      dedupeKey,
+    });
+  } catch (error) {
+    if ((error as { code?: number })?.code === 11000) return null;
+    throw error;
+  }
+}
+
 export async function sendNotificationToUser(
   userId: string,
   payload: PushPayload,
@@ -102,7 +126,7 @@ export function handoffNotification(
 }
 
 export type TeamNotificationKind =
-  'handoff' | 'order' | 'order-scheduled' | 'knowledge-completed' | 'knowledge-failed';
+  'handoff' | 'order' | 'order-scheduled' | 'knowledge-completed' | 'knowledge-failed' | 'payment';
 
 export type TeamNotificationSettings = {
   handoffNotifyEnabled?: boolean | null;
@@ -110,6 +134,7 @@ export type TeamNotificationSettings = {
   orderScheduledNotifyEnabled?: boolean | null;
   knowledgeCompletedNotifyEnabled?: boolean | null;
   knowledgeFailedNotifyEnabled?: boolean | null;
+  paymentNotifyEnabled?: boolean | null;
 };
 
 export function notificationEnabled(value: unknown) {
@@ -125,6 +150,7 @@ export function teamNotificationEnabled(
   if (kind === 'order-scheduled') return notificationEnabled(settings?.orderScheduledNotifyEnabled);
   if (kind === 'knowledge-completed')
     return notificationEnabled(settings?.knowledgeCompletedNotifyEnabled);
+  if (kind === 'payment') return notificationEnabled(settings?.paymentNotifyEnabled);
   return notificationEnabled(settings?.knowledgeFailedNotifyEnabled);
 }
 

@@ -17,6 +17,7 @@ import {
 import { deliveryNotices } from '../../delivery/statusNotice.js';
 import { notifyDeliveryStatus } from '../../delivery/notifyDeliveryStatus.js';
 import { searchAddress } from '../../integrations/geocode.js';
+import { paymentIsEligibleForFulfillment } from '../../services/paymentSync.js';
 import { id, params } from '../context.js';
 
 export async function quoteDelivery(req: FastifyRequest, reply: FastifyReply) {
@@ -109,9 +110,9 @@ export async function requestOrderDelivery(req: FastifyRequest, reply: FastifyRe
     reply.code(409);
     return { error: 'Pedido não encontrado ou ainda não confirmado' };
   }
-  if (!order.paymentConfirmedAt) {
+  if (!(await paymentIsEligibleForFulfillment(id(req), order))) {
     reply.code(409);
-    return { error: 'Confirme o pagamento antes de solicitar a entrega' };
+    return { error: 'Confirme o pagamento antes de solicitar a entrega.' };
   }
   if (!order.quote?.externalId) {
     reply.code(409);

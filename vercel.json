@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npm ci",
-  "buildCommand": "VITE_DEMO=true npm run build -w @atendia/web",
-  "outputDirectory": "apps/web/dist"
+  "buildCommand": "npm run build:demo",
+  "outputDirectory": "apps/web/dist-demo"
 }

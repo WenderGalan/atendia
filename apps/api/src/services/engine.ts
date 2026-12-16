@@ -795,6 +795,7 @@ async function processJob(job: any) {
           defaultState: orderContext.defaultState,
           timeZone: config.BUSINESS_TIME_ZONE,
           receivedMessage: settings.orderReceivedMessage,
+          receivedMessageEnabled: settings.orderReceivedNotifyEnabled !== false,
         });
         const draft = turn.draft;
         if (draft.fulfillment === 'DELIVERY' && hasDeliveryAddress(draft.address))
@@ -899,7 +900,7 @@ async function processJob(job: any) {
             { upsert: true, new: true },
           );
           if (!order) throw new Error('Pedido não pôde ser criado');
-          await deliverClaimed(userId, c.chatId, job, text, settings, claimed);
+          if (text.trim()) await deliverClaimed(userId, c.chatId, job, text, settings, claimed);
           const currentOrder = await Conversation.findOne({
             _id: c._id,
             userId,

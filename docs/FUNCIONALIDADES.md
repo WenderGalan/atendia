@@ -31,6 +31,9 @@ Indicadores de atendimento (atividade, IA e humano), pedidos (recebidos, conclu�
 - A IA coleta itens, entrega ou retirada, endereço e horário, apresenta um resumo e só registra o pedido depois da confirmação do cliente.
 - O pedido chega à fila aguardando revisão; o atendente pode editar, confirmar (com aviso opcional ao cliente), cancelar ou finalizar.
 - Na confirmação, o atendente pode isentar a entrega: o cliente passa a pagar somente o valor do pedido. Na mensagem de confirmação, a variável `{{entrega}}` exibe o valor ou apenas “gratuito” quando a entrega é isenta.
+- Com o Mercado Pago configurado, também pode marcar **Cobrar o cliente pelo Mercado Pago**: o Checkout Pro gera um link pelo total e a variável `{{link_pagamento}}` leva o link na confirmação. A cobrança e o aviso são preparados antes de confirmar; falhas do provedor não confirmam o pedido.
+- Pedidos de simulação também podem gerar um link real do Checkout Pro, por exemplo com credenciais de teste. Como nada é enviado ao WhatsApp nesse modo, a confirmação com o link e o aviso de pagamento aprovado aparecem na própria conversa de simulação.
+- Em **Configurações → Pedidos**, cada mensagem pode ter seu envio automático controlado. O aviso ao registrar vem ligado e os avisos ao confirmar e ao cancelar vêm marcados por padrão, podendo ser alterados em cada pedido. A confirmação automática de pagamento também vem ligada.
 - Busca por número, cliente, telefone, item ou endereço, filtros por estado e cards com pagamento, cotação e entrega.
 - Valor, pagamento confirmado e total do pedido; depois do pagamento, o atendente solicita a entrega.
 - A IA consulta o pedido mais recente da conversa e informa o andamento (aguardando confirmação, confirmado, finalizado ou cancelado) com os detalhes registrados.
@@ -42,6 +45,15 @@ Indicadores de atendimento (atividade, IA e humano), pedidos (recebidos, conclu�
 - Endereço com busca e sugestões (OpenStreetMap/Nominatim), preenchendo rua, número, bairro, cidade, UF e CEP.
 - Acompanhamento por polling e webhook assinado, com finalização automática do pedido quando a Uber marca a entrega como concluída.
 - Cancelamento e exclusão do histórico finalizado.
+
+### Pagamentos
+
+- Lista as cobranças dos pedidos, com busca, filtro por situação e detalhes de tentativas, links e confirmações manuais.
+- Mostra link aguardando pagamento, processamento, pago, pago manualmente, revisão, estorno e contestação. O pagamento só é reconhecido depois de consultado no Mercado Pago; o webhook apenas aciona a atualização.
+- Confirma o pagamento pelo webhook assinado, reconcilia cobranças abertas e avisa a equipe com atalho para a cobrança.
+- Permite copiar ou reenviar o link, reenviar a confirmação de pagamento, gerar outro link depois da validade e, com motivo e confirmação explícita, realizar ou desfazer uma confirmação manual auditada.
+- O valor confirmado libera a retirada e a solicitação de entrega. Pendência, revisão, estorno ou contestação bloqueiam novas etapas; uma entrega já iniciada não é desfeita.
+- A validade dos links é configurável. Ao expirar, o pedido ainda confirmado pode receber outro link somente depois de uma nova consulta ao provedor e sem pagamento em andamento.
 
 ### Conhecimento
 
@@ -57,11 +69,12 @@ Seções na própria árvore de navegação:
 
 - **Conexão**: sessão do WhatsApp por QR Code ou código no celular, com status e desconexão.
 - **Automação**: respostas automáticas, regras de envio manual e rodapé opcional.
-- **Pedidos**: captura de pedidos, modalidades aceitas e mensagens de registro, confirmação e cancelamento.
+- **Pedidos**: captura de pedidos, modalidades aceitas e mensagens de registro, confirmação, cancelamento e pagamento confirmado, incluindo o envio automático dessa última ao cliente.
 - **Entrega**: credenciais da Uber Direct, endereço da loja e webhook.
+- **Pagamento**: credenciais validadas do Mercado Pago, URL de webhook, validade dos links e envio de cobranças. Desligar impede novas cobranças, mas não invalida links já emitidos.
 - **Inteligência artificial**: modelo de texto, histórico e temperatura, com validação dos modelos configurados.
 - **Atendimento humano**: disponibilidade e agenda semanal do atendente.
-- **Notificações**: liga/desliga por tipo de aviso da equipe — encaminhamento para atendente, espera longa, novo pedido aguardando confirmação, pedido programado avisado minutos antes, análise de conversas concluída ou com falha — e, na entrega, canais e mensagens por evento.
+- **Notificações**: liga/desliga por tipo de aviso da equipe — encaminhamento para atendente, espera longa, novo pedido aguardando confirmação, pedido programado avisado minutos antes, análise de conversas concluída ou com falha, pagamentos — e, na entrega, canais e mensagens por evento.
 - **Aparência**: tema claro, escuro ou automático.
 
 Os campos de mensagem com variáveis têm o botão **Simular**, que exibe a mensagem com valores de exemplo (entregador, veículo, placa, resumo, total etc.) e bloqueia a edição enquanto a pré-visualização está aberta.
@@ -129,7 +142,7 @@ A conclusão e a falha da análise avisam a equipe na central e no push; os dois
 
 ## Modo demonstração
 
-Com `VITE_DEMO=true`, o painel usa um mock local em [`apps/web/src/demo`](../apps/web/src/demo) e roda sem API, MongoDB, WAHA ou OpenRouter. O login aceita qualquer usuário e senha, tudo fica em memória e volta ao início ao recarregar, e o WebSocket é ignorado (as conversas se atualizam por requisições REST). Esse modo é usado na vitrine pública e nunca entra no build de produção.
+Com `npm run build:demo`, o painel usa um mock local em [`apps/web/src/demo`](../apps/web/src/demo) e roda sem API, MongoDB, WAHA ou OpenRouter. O login aceita qualquer usuário e senha, tudo fica em memória e volta ao início ao recarregar, e o WebSocket é ignorado (as conversas se atualizam por requisições REST). Esse modo é usado na vitrine pública e nunca entra no build de produção.
 
 ## Limites e cuidados
 

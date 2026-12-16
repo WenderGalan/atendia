@@ -361,7 +361,7 @@ Aviso compacto acima das mensagens quando `selected.conversation.order` existir:
 - Fluxo real com número de teste: pedido criado, notificação, revisão, edição, confirmação com/sem aviso, cancelamento.
 - `scripts/integration-smoke.mjs`: criar uma `Order` temporária e exercitar `GET/PATCH/confirm/cancel` na API compilada; remover os dados.
 - Mobile 390×844, teclado, foco, `aria-label`, botões com ícones e loading.
-- Builds: `VITE_DEMO=true npm run build -w @atendia/web` e `npm run build -w @atendia/web`.
+- Builds: `npm run build:demo` e `npm run build`.
 
 **Comandos obrigatórios ao final:** `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 

@@ -50,8 +50,8 @@ Regras do mock:
 - Responder no mesmo formato da API Fastify, incluindo `{ error }` com o status correto e listas com `nextCursor`.
 - O modo demo não tem WebSocket: `connectWs` é ignorado. Se um fluxo passar a depender de evento em tempo real, ajuste a tela para funcionar com recarregamentos REST.
 - Nunca copie nomes, telefones, conversas, e-mails ou chaves reais para as fixtures; os textos seguem português do Brasil.
-- Valide os dois builds antes de finalizar: `VITE_DEMO=true npm run build -w @atendia/web` (vitrine com mock) e `npm run build -w @atendia/web` (produção, sem dados de demonstração).
-- O deploy de vitrine usa o `vercel.json` da raiz, que já roda o build com `VITE_DEMO=true` e publica `apps/web/dist`. Se o caminho ou o comando do build mudar, atualize o `vercel.json` e o `README.md`.
+- Valide os dois builds antes de finalizar: `npm run build:demo` (vitrine com mock, em `apps/web/dist-demo`) e `npm run build` (produção, em `apps/web/dist`). Os caminhos são separados para um build não sobrescrever o outro.
+- O deploy de vitrine usa o `vercel.json` da raiz, que roda `npm run build:demo` e publica `apps/web/dist-demo`. Se o caminho ou o comando do build mudar, atualize o `vercel.json` e o `README.md`.
 
 ## Regras de interface
 

@@ -2803,6 +2803,12 @@ input[type='checkbox']:disabled {
 .settings-card > div {
   min-width: 0;
 }
+.settings-card.payment-settings-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+}
 .account-intro,
 .account-avatar-row,
 .account-actions,
@@ -5274,6 +5280,9 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 10px;
 }
+.delivery-webhook-grid.payment-webhook-grid {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(140px, 0.65fr);
+}
 .delivery-webhook-url .delivery-secret-field .field {
   padding-left: 10px;
   padding-right: 40px;
@@ -5282,6 +5291,57 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
   position: absolute;
   top: 4px;
   right: 4px;
+}
+.payment-setup-guide {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #dbe6e4;
+  border-radius: 12px;
+  background: #f8fbfa;
+  font-size: 0.88rem;
+}
+.payment-setup-guide summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.payment-setup-guide ol {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 8px;
+  padding-left: 20px;
+  line-height: 1.45;
+}
+.payment-setup-guide a {
+  color: #087f72;
+  text-decoration: underline;
+}
+.settings-success-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.settings-success-message > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.payment-connection-test {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.payment-connection-test > .settings-success-message {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.payment-connection-test > .btn {
+  flex: none;
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .payment-connection-test {
+    align-items: flex-start;
+  }
 }
 .delivery-address {
   grid-column: 1/-1;
@@ -5985,6 +6045,7 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
   .orders-knowledge-grid,
   .delivery-notify-row,
   .delivery-webhook-grid,
+  .delivery-webhook-grid.payment-webhook-grid,
   .delivery-providers,
   .delivery-page-providers,
   .delivery-address-grid,
@@ -6002,6 +6063,24 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+.payments-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.payments-toolbar > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.payments-toolbar > select {
+  flex: 0 1 230px;
+  width: auto;
+  min-width: 0;
+}
+.payments-toolbar > .btn {
+  flex: none;
 }
 .orders-filters {
   display: flex;
@@ -6615,6 +6694,13 @@ html[data-theme='dark'] .delivery-channel-toggle {
 html[data-theme='dark'] .delivery-webhook {
   border-color: #264050;
 }
+html[data-theme='dark'] .payment-setup-guide {
+  border-color: #264050;
+  background: #14232d;
+}
+html[data-theme='dark'] .payment-setup-guide a {
+  color: #7fe3d6;
+}
 html[data-theme='dark'] .delivery-address {
   border-color: #264050;
 }
@@ -7062,6 +7148,18 @@ html[data-theme='dark'] .order-empty {
   }
   .delivery-toolbar {
     flex-wrap: wrap;
+  }
+  .payments-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .payments-toolbar > input {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .payments-toolbar > select {
+    width: 100%;
+    flex: none;
   }
   .delivery-toolbar .screen-search {
     flex: 1 1 100%;

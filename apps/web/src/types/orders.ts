@@ -49,6 +49,7 @@ export type Order = {
   totalCents?: number;
   packageWeightKg?: number | null;
   paymentConfirmedAt?: string | null;
+  payment?: import('./payments').PaymentSummary | null;
   delivery?: {
     provider: 'uber';
     externalId: string;

@@ -72,6 +72,8 @@ function simulationActionLabel(action?: string) {
       return 'Pedido confirmado';
     case 'order-canceled':
       return 'Pedido cancelado';
+    case 'payment-confirmed':
+      return 'Pagamento confirmado';
     default:
       return 'IA';
   }

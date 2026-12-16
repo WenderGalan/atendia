@@ -7,6 +7,7 @@ import WhatsappPanel from '@/components/settings/WhatsappPanel.vue';
 import AutomationPanel from '@/components/settings/AutomationPanel.vue';
 import OrdersSettingsPanel from '@/components/settings/OrdersSettingsPanel.vue';
 import DeliverySettingsPanel from '@/components/settings/DeliverySettingsPanel.vue';
+import PaymentSettingsPanel from '@/components/settings/PaymentSettingsPanel.vue';
 import AiSettingsPanel from '@/components/settings/AiSettingsPanel.vue';
 import HumanSettingsPanel from '@/components/settings/HumanSettingsPanel.vue';
 import NotificationsSettingsPanel from '@/components/settings/NotificationsSettingsPanel.vue';
@@ -20,6 +21,7 @@ const saveTabs: SettingsSection[] = [
   'automation',
   'orders',
   'delivery',
+  'payment',
   'ai',
   'human',
   'notifications',
@@ -84,6 +86,7 @@ function onTabKeydown(event: KeyboardEvent) {
         <AutomationPanel v-else-if="tab.id === 'automation'" />
         <OrdersSettingsPanel v-else-if="tab.id === 'orders'" />
         <DeliverySettingsPanel v-else-if="tab.id === 'delivery'" />
+        <PaymentSettingsPanel v-else-if="tab.id === 'payment'" />
         <AiSettingsPanel v-else-if="tab.id === 'ai'" />
         <HumanSettingsPanel v-else-if="tab.id === 'human'" />
         <NotificationsSettingsPanel v-else-if="tab.id === 'notifications'" />

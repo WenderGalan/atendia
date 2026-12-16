@@ -78,6 +78,41 @@ const state = {
   topics: clone(initialTopics) as DemoTopic[],
   categories: clone(initialCategories) as DemoCategory[],
   orders: clone(initialOrders) as DemoOrder[],
+  payments: [
+    {
+      id: 'demo-payment-1',
+      orderId: 'demo-order-4',
+      orderNumber: initialOrders.find((order) => order._id === 'demo-order-4')?.number || 1004,
+      chatId: initialOrders.find((order) => order._id === 'demo-order-4')?.chatId || '',
+      contactName: 'Cliente da demonstração',
+      amountCents: 13500,
+      paidAmountCents: 0,
+      currency: 'BRL',
+      orderValueCents: 12000,
+      deliveryFeeCents: 1500,
+      deliveryFeeWaived: false,
+      state: 'awaiting',
+      label: 'Aguardando pagamento',
+      providerState: 'awaiting',
+      providerLabel: 'Aguardando pagamento',
+      checkoutUrl: 'https://www.mercadopago.com.br/demo',
+      linkExpiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+      linkOpen: true,
+      createdAt: nowIso(),
+      stateUpdatedAt: nowIso(),
+      lastSyncedAt: null,
+      paidAt: null,
+      linkDeliveryStatus: 'sent',
+      linkDeliveryError: '',
+      customerConfirmationStatus: 'pending',
+      customerConfirmationAt: null,
+      customerConfirmationError: '',
+      manualResolution: null,
+      manualAudit: [],
+      attempts: [],
+      links: [],
+    },
+  ] as any[],
   notifications: clone(initialNotifications) as DemoNotification[],
   knowledgeRuns: [] as DemoKnowledgeRun[],
   simulation: {
@@ -186,17 +221,40 @@ const demoStandaloneDeliveries: any[] = [
 ];
 
 const settingsPayload = () => {
-  const { uberClientSecret, ...rest } = state.settings;
+  const { uberClientSecret, mercadoPagoAccessToken, mercadoPagoWebhookSecret, ...rest } =
+    state.settings;
   return {
     ...rest,
     uberClientSecret: '',
     uberClientSecretSet: state.settings.uberClientSecretSet || !!uberClientSecret,
+    mercadoPagoAccessToken: '',
+    mercadoPagoWebhookSecret: '',
+    mercadoPagoAccessTokenSet: state.settings.mercadoPagoAccessTokenSet || !!mercadoPagoAccessToken,
+    mercadoPagoWebhookSecretSet:
+      state.settings.mercadoPagoWebhookSecretSet || !!mercadoPagoWebhookSecret,
+    mercadoPagoPublicApiConfigured: true,
     attendantTimeZone: 'America/Campo_Grande',
     aiConfigured: true,
     audioConfigured: true,
     imageConfigured: true,
   };
 };
+
+const demoPaymentForOrder = (orderId: string) =>
+  state.payments.find((payment) => payment.orderId === orderId);
+const demoPaymentSummary = (payment: any) =>
+  payment
+    ? {
+        id: payment.id,
+        state: payment.state,
+        label: payment.label,
+        providerState: payment.providerState,
+        amountCents: payment.amountCents,
+        paidAmountCents: payment.paidAmountCents,
+        paidAt: payment.paidAt,
+        manuallyConfirmed: !!payment.manualResolution?.active,
+      }
+    : null;
 
 const ACTIVE_DELIVERY_STATUSES = ['requested', 'pending', 'pickup', 'in_transit'];
 
@@ -652,6 +710,217 @@ const routes: Route[] = [
     },
   },
 
+  // Pagamentos
+  {
+    method: 'GET',
+    path: /^\/payments$/,
+    handler: ({ query }) => {
+      const filterState = query.get('state') || '';
+      const search = (query.get('search') || '').trim().toLocaleLowerCase('pt-BR');
+      const cursor = Math.max(0, Number(query.get('cursor') || 0) || 0);
+      const filtered = state.payments
+        .filter((payment) => !filterState || payment.state === filterState)
+        .filter(
+          (payment) =>
+            !search ||
+            `${payment.contactName} ${payment.orderNumber || ''} ${payment.chatId}`
+              .toLocaleLowerCase('pt-BR')
+              .includes(search),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return {
+        items: filtered.slice(cursor, cursor + 10),
+        nextCursor: cursor + 10 < filtered.length ? cursor + 10 : null,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/payments\/provider\/test$/,
+    handler: () => ({
+      account: { id: 'demo-account', label: 'Conta de demonstração', environment: 'test' },
+    }),
+  },
+  {
+    method: 'GET',
+    path: /^\/payments\/([^/]+)$/,
+    handler: ({ params }) => {
+      const payment = state.payments.find((item) => item.id === params[0]);
+      if (!payment) return fail('Pagamento não encontrado.', 404);
+      const order = state.orders.find((item) => item._id === payment.orderId);
+      return { payment, order: order || null };
+    },
+  },
+  ...[
+    'recheck',
+    'reissue-link',
+    'resend-link',
+    'resend-confirmation',
+    'manual-confirm',
+    'manual-reverse',
+  ].map((action) => ({
+    method: 'POST' as const,
+    path: new RegExp(`^/payments/([^/]+)/${action}$`),
+    handler: ({ params, body }: Context) => {
+      const payment = state.payments.find((item) => item.id === params[0]);
+      if (!payment) return fail('Pagamento não encontrado.', 404);
+      const order = state.orders.find((item) => item._id === payment.orderId);
+      if (action === 'recheck') {
+        if (payment.state === 'awaiting') {
+          payment.state = 'paid';
+          payment.providerState = 'paid';
+          payment.label = 'Pago';
+          payment.providerLabel = 'Pago';
+          payment.paidAmountCents = payment.amountCents;
+          payment.paidAt = nowIso();
+          payment.stateUpdatedAt = nowIso();
+          payment.lastSyncedAt = nowIso();
+          payment.attempts = [
+            {
+              providerPaymentId: uid('mp-payment'),
+              status: 'approved',
+              statusDetail: 'accredited',
+              amountCents: payment.amountCents,
+              refundedCents: 0,
+              currency: 'BRL',
+              methodId: 'pix',
+              paymentTypeId: 'bank_transfer',
+              dateCreated: nowIso(),
+              dateApproved: nowIso(),
+              dateLastUpdated: nowIso(),
+              eligible: true,
+              reviewReason: '',
+            },
+          ];
+          payment.customerConfirmationStatus =
+            state.settings.paymentCustomerNotifyEnabled &&
+            state.settings.paymentApprovedMessage.trim()
+              ? 'sent'
+              : 'skipped';
+          if (order?.origin === 'simulation' && payment.customerConfirmationStatus === 'sent') {
+            const message = state.settings.paymentApprovedMessage
+              .replace(/\{\{\s*numero_pedido\s*\}\}/gi, String(payment.orderNumber || ''))
+              .replace(
+                /\{\{\s*valor\s*\}\}/gi,
+                new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                  payment.amountCents / 100,
+                ),
+              );
+            appendSimulation(
+              withFooter(message, footer()),
+              false,
+              'payment-confirmed',
+              'Pagamento de simulação confirmado',
+            );
+          }
+          state.notifications.unshift({
+            id: uid('notification'),
+            kind: 'payment',
+            title: `Pedido #${payment.orderNumber || payment.orderId.slice(-6)} pago`,
+            body: `${payment.contactName} pagou pelo Mercado Pago. O pedido está liberado.`,
+            chatId: payment.chatId,
+            link: `/?payment=${payment.id}#payments`,
+            readAt: null,
+            createdAt: nowIso(),
+          });
+        }
+        return { payment };
+      }
+      if (action === 'reissue-link') {
+        if (payment.linkOpen || ['paid', 'paid_manual'].includes(payment.state))
+          return fail('Este pagamento não pode receber um novo link.', 409);
+        payment.checkoutUrl = `https://www.mercadopago.com.br/demo/${uid('link')}`;
+        payment.linkOpen = true;
+        payment.linkExpiresAt = new Date(
+          Date.now() + state.settings.mercadoPagoLinkExpiryMinutes * 60_000,
+        ).toISOString();
+        payment.state = payment.providerState = 'awaiting';
+        payment.label = payment.providerLabel = 'Aguardando pagamento';
+        return { payment };
+      }
+      if (action === 'resend-link') {
+        payment.linkDeliveryStatus = 'sent';
+        payment.linkDeliveryError = '';
+        if (order?.origin === 'simulation') {
+          const message = renderOrderConfirmedMessage(
+            state.settings.orderConfirmedMessage,
+            payment.orderValueCents,
+            payment.deliveryFeeCents,
+            { deliveryFeeWaived: payment.deliveryFeeWaived, paymentLink: payment.checkoutUrl },
+          );
+          appendSimulation(
+            withFooter(message, footer()),
+            false,
+            'order-confirmed',
+            'Link reenviado',
+          );
+        }
+        return { message: 'Link de demonstração reenviado.' };
+      }
+      if (action === 'resend-confirmation') {
+        payment.customerConfirmationStatus = 'sent';
+        payment.customerConfirmationError = '';
+        if (order?.origin === 'simulation') {
+          const message = state.settings.paymentApprovedMessage
+            .replace(/\{\{\s*numero_pedido\s*\}\}/gi, String(payment.orderNumber || ''))
+            .replace(
+              /\{\{\s*valor\s*\}\}/gi,
+              new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                payment.amountCents / 100,
+              ),
+            );
+          appendSimulation(
+            withFooter(message, footer()),
+            false,
+            'payment-confirmed',
+            'Confirmação reenviada',
+          );
+        }
+        return { message: 'Confirmação de demonstração reenviada.' };
+      }
+      if (action === 'manual-confirm') {
+        if (String(body.reason || '').trim().length < 5 || !body.acceptRisk)
+          return fail('Informe o motivo e confirme o aviso de risco.', 400);
+        payment.state = 'paid_manual';
+        payment.label = 'Pago manualmente';
+        payment.paidAt = nowIso();
+        payment.paidAmountCents = payment.amountCents;
+        payment.manualResolution = {
+          active: true,
+          reason: String(body.reason).trim(),
+          createdAt: nowIso(),
+          providerState: payment.providerState,
+          providerVerified: true,
+        };
+        payment.manualAudit.push({
+          action: 'manual-confirm',
+          at: nowIso(),
+          by: 'demo-user',
+          reason: payment.manualResolution.reason,
+          providerState: payment.providerState,
+          providerVerified: true,
+        });
+        return { payment };
+      }
+      if (action === 'manual-reverse') {
+        if (!payment.manualResolution?.active) return fail('Não há confirmação manual.', 409);
+        payment.manualResolution.active = false;
+        payment.state = payment.providerState === 'paid' ? 'paid' : 'awaiting';
+        payment.label = payment.state === 'paid' ? 'Pago' : 'Aguardando pagamento';
+        payment.manualAudit.push({
+          action: 'manual-reverse',
+          at: nowIso(),
+          by: 'demo-user',
+          reason: String(body.reason || 'Ajuste da equipe'),
+          providerState: payment.providerState,
+          providerVerified: false,
+        });
+        return { payment };
+      }
+      return { payment };
+    },
+  })),
+
   // Notificações
   { method: 'GET', path: /^\/notifications$/, handler: () => notificationsPayload() },
   {
@@ -699,7 +968,24 @@ const routes: Route[] = [
     path: /^\/settings$/,
     handler: ({ body }) => {
       const target = state.settings as unknown as Record<string, unknown>;
-      for (const key of Object.keys(body)) if (key in target) target[key] = body[key];
+      for (const key of Object.keys(body)) {
+        if (key === 'mercadoPagoAccessToken' || key === 'mercadoPagoWebhookSecret') continue;
+        if (key in target) target[key] = body[key];
+      }
+      if (String(body.mercadoPagoAccessToken || '').trim()) {
+        state.settings.mercadoPagoAccessTokenSet = true;
+        state.settings.mercadoPagoAccountLabel = 'Conta de demonstração';
+        state.settings.mercadoPagoEnvironment = 'test';
+      }
+      if (String(body.mercadoPagoWebhookSecret || '').trim())
+        state.settings.mercadoPagoWebhookSecretSet = true;
+      state.settings.mercadoPagoConfigured = !!(
+        state.settings.mercadoPagoAccessTokenSet &&
+        state.settings.mercadoPagoWebhookSecretSet &&
+        state.settings.mercadoPagoWebhookUrl
+      );
+      if (state.settings.mercadoPagoConfigured && !state.settings.mercadoPagoConnectionId)
+        state.settings.mercadoPagoConnectionId = 'demo-connection';
       return { ok: true };
     },
   },
@@ -971,7 +1257,10 @@ const routes: Route[] = [
       const pageSize = 10;
       const page = items.slice(cursor, cursor + pageSize);
       return {
-        items: page,
+        items: page.map((order) => ({
+          ...order,
+          payment: demoPaymentSummary(demoPaymentForOrder(order._id)),
+        })),
         nextCursor: cursor + pageSize < items.length ? cursor + pageSize : null,
       };
     },
@@ -1027,8 +1316,6 @@ const routes: Route[] = [
       const order = state.orders.find((item) => item._id === params[0]);
       if (!order || order.status !== 'AWAITING_REVIEW')
         return fail('Pedido não encontrado ou já revisado', 409);
-      order.status = 'CONFIRMED';
-      order.confirmedAt = nowIso();
       order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
       order.deliveryFeeWaived = !!body.waiveDeliveryFee && order.fulfillment === 'DELIVERY';
       order.deliveryFeeCents =
@@ -1038,13 +1325,69 @@ const routes: Route[] = [
       order.totalCents = order.orderValueCents + order.deliveryFeeCents;
       if (body.paymentConfirmed && order.totalCents <= 0)
         return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
-      if (body.paymentConfirmed) order.paymentConfirmedAt = nowIso();
       const notify = body.notify !== false;
+      const chargeCustomer = !!body.chargeCustomer;
+      if (chargeCustomer && (!notify || body.paymentConfirmed))
+        return fail('Escolha entre confirmar o pagamento ou cobrar pelo Mercado Pago.', 400);
+      if (chargeCustomer && order.totalCents <= 0)
+        return fail('Informe o valor do pedido antes de gerar a cobrança.', 400);
+      if (
+        chargeCustomer &&
+        (!state.settings.mercadoPagoEnabled ||
+          !state.settings.mercadoPagoConfigured ||
+          !/\{\{\s*link_pagamento\s*\}\}/i.test(state.settings.orderConfirmedMessage))
+      )
+        return fail('Complete a configuração do Mercado Pago ou da mensagem ao confirmar.', 409);
+      if (body.paymentConfirmed) order.paymentConfirmedAt = nowIso();
+      let payment: any = null;
+      if (chargeCustomer) {
+        payment = {
+          id: uid('payment'),
+          orderId: order._id,
+          orderNumber: order.number,
+          chatId: order.chatId,
+          contactName: order.contactName || 'Cliente da demonstração',
+          amountCents: order.totalCents,
+          paidAmountCents: 0,
+          currency: 'BRL',
+          orderValueCents: order.orderValueCents,
+          deliveryFeeCents: order.deliveryFeeCents,
+          deliveryFeeWaived: order.deliveryFeeWaived,
+          state: 'awaiting',
+          label: 'Aguardando pagamento',
+          providerState: 'awaiting',
+          providerLabel: 'Aguardando pagamento',
+          checkoutUrl: `https://www.mercadopago.com.br/demo/${uid('link')}`,
+          linkExpiresAt: new Date(
+            Date.now() + state.settings.mercadoPagoLinkExpiryMinutes * 60_000,
+          ).toISOString(),
+          linkOpen: true,
+          createdAt: nowIso(),
+          stateUpdatedAt: nowIso(),
+          lastSyncedAt: null,
+          paidAt: null,
+          linkDeliveryStatus: 'sent',
+          linkDeliveryError: '',
+          customerConfirmationStatus: 'pending',
+          customerConfirmationAt: null,
+          customerConfirmationError: '',
+          manualResolution: null,
+          manualAudit: [],
+          attempts: [],
+          links: [],
+        };
+        state.payments.unshift(payment);
+      }
+      order.status = 'CONFIRMED';
+      order.confirmedAt = nowIso();
       const text = renderOrderConfirmedMessage(
         state.settings.orderConfirmedMessage,
         order.orderValueCents,
         order.deliveryFeeCents,
-        { deliveryFeeWaived: order.deliveryFeeWaived },
+        {
+          deliveryFeeWaived: order.deliveryFeeWaived,
+          paymentLink: payment?.checkoutUrl || '',
+        },
       );
       let noticeSent = true;
       if (order.origin === 'simulation') {
@@ -1083,7 +1426,7 @@ const routes: Route[] = [
           delete orderChat.conversation.handoffReason;
         }
       }
-      return { order, noticeSent };
+      return { order, noticeSent, payment: demoPaymentSummary(payment) };
     },
   },
   {
@@ -1306,6 +1649,11 @@ const routes: Route[] = [
       const order = state.orders.find((item) => item._id === params[0]);
       if (!order || order.status !== 'CONFIRMED')
         return fail('Pedido não encontrado ou ainda não confirmado', 409);
+      if (demoPaymentForOrder(order._id))
+        return fail(
+          'Este pedido tem cobrança do Mercado Pago. Resolva o pagamento na página Pagamentos.',
+          409,
+        );
       order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
       order.deliveryFeeCents =
         order.fulfillment === 'DELIVERY' && !order.deliveryFeeWaived
@@ -1325,7 +1673,10 @@ const routes: Route[] = [
       const order = state.orders.find((item) => item._id === params[0]);
       if (!order || order.status !== 'CONFIRMED' || order.fulfillment !== 'DELIVERY')
         return fail('Pedido não encontrado ou ainda não confirmado', 409);
-      if (!order.paymentConfirmedAt)
+      if (
+        !order.paymentConfirmedAt &&
+        !['paid', 'paid_manual'].includes(demoPaymentForOrder(order._id)?.state)
+      )
         return fail('Confirme o pagamento antes de solicitar a entrega', 409);
       if (!order.quote) return fail('Calcule a entrega antes de solicitar', 409);
       const weight = Number(body.weightKg);
@@ -1379,6 +1730,16 @@ const routes: Route[] = [
       const order = state.orders.find((item) => item._id === params[0]);
       if (!order || order.status !== 'CONFIRMED')
         return fail('Pedido não encontrado ou ainda não confirmado', 409);
+      const deliveryStarted =
+        order.fulfillment === 'DELIVERY' &&
+        !!order.delivery &&
+        !['canceled'].includes(order.delivery.status);
+      if (
+        !deliveryStarted &&
+        !order.paymentConfirmedAt &&
+        !['paid', 'paid_manual'].includes(demoPaymentForOrder(order._id)?.state)
+      )
+        return fail('Confirme o pagamento antes de concluir o atendimento.', 409);
       order.status = 'COMPLETED';
       order.completedAt = nowIso();
       return { order };

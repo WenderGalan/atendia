@@ -36,6 +36,7 @@ const emit = defineEmits<{
   (event: 'cancel'): void;
   (event: 'quote'): void;
   (event: 'payment'): void;
+  (event: 'payments'): void;
   (event: 'request-delivery'): void;
   (event: 'refresh-delivery'): void;
   (event: 'cancel-delivery'): void;
@@ -135,6 +136,12 @@ const deliveryActive = computed(
 );
 
 const deliveryQuoteEnabled = computed(() => !!settings.value?.deliveryQuoteEnabled);
+const gatewayPayment = computed(() => !!props.order.payment);
+const paymentSatisfied = computed(() =>
+  props.order.payment
+    ? ['paid', 'paid_manual'].includes(props.order.payment.state)
+    : !!props.order.paymentConfirmedAt,
+);
 const canUseQuote = computed(
   () =>
     deliveryQuoteEnabled.value &&
@@ -146,13 +153,13 @@ const deliveryAvailable = computed(
     deliveryQuoteEnabled.value &&
     props.order.status === 'CONFIRMED' &&
     props.order.fulfillment === 'DELIVERY' &&
-    !!props.order.paymentConfirmedAt &&
+    paymentSatisfied.value &&
     !!quote.value &&
     !quoteExpired.value &&
     (!props.order.delivery || props.order.delivery.status === 'canceled'),
 );
 const paymentPending = computed(
-  () => props.order.status === 'CONFIRMED' && !props.order.paymentConfirmedAt,
+  () => props.order.status === 'CONFIRMED' && !paymentSatisfied.value,
 );
 
 type PrimaryKey = 'confirm' | 'payment' | 'quote' | 'delivery' | 'complete' | 'chat';
@@ -160,8 +167,8 @@ type PrimaryKey = 'confirm' | 'payment' | 'quote' | 'delivery' | 'complete' | 'c
 const primaryKey = computed<PrimaryKey>(() => {
   if (props.order.status === 'AWAITING_REVIEW') return 'confirm';
   if (props.order.status === 'CONFIRMED') {
+    if (paymentPending.value) return 'payment';
     if (props.order.fulfillment === 'DELIVERY' && deliveryQuoteEnabled.value) {
-      if (paymentPending.value) return 'payment';
       if (deliveryActive.value || props.order.delivery?.status === 'delivered') return 'complete';
       if (!quote.value || quoteExpired.value) return 'quote';
       if (!props.order.delivery || props.order.delivery.status === 'canceled') return 'delivery';
@@ -174,7 +181,10 @@ const primaryKey = computed<PrimaryKey>(() => {
 const primaryMeta = computed(() => {
   const map = {
     confirm: { label: 'Confirmar', icon: CheckCircle2 },
-    payment: { label: 'Confirmar pagamento', icon: CreditCard },
+    payment: {
+      label: gatewayPayment.value ? 'Acompanhar pagamento' : 'Confirmar pagamento',
+      icon: CreditCard,
+    },
     quote: { label: quote.value ? 'Recalcular entrega' : 'Calcular entrega', icon: RefreshCw },
     delivery: { label: 'Solicitar entrega', icon: Truck },
     complete: { label: 'Finalizar', icon: PackageCheck },
@@ -191,7 +201,7 @@ function runPrimary() {
     case 'confirm':
       return emit('confirm');
     case 'payment':
-      return emit('payment');
+      return gatewayPayment.value ? emit('payments') : emit('payment');
     case 'quote':
       return emit('quote');
     case 'delivery':
@@ -213,10 +223,14 @@ const menuItems = computed<ActionSheetItem[]>(() => {
   }
 
   if (props.order.status === 'CONFIRMED') {
-    if (primaryKey.value !== 'complete')
+    if (primaryKey.value !== 'complete' && !paymentPending.value)
       items.push({ key: 'complete', label: 'Finalizar pedido', icon: PackageCheck });
     if (paymentPending.value && primaryKey.value !== 'payment')
-      items.push({ key: 'payment', label: 'Confirmar pagamento', icon: CreditCard });
+      items.push({
+        key: 'payment',
+        label: gatewayPayment.value ? 'Acompanhar pagamento' : 'Confirmar pagamento',
+        icon: CreditCard,
+      });
     if (canUseQuote.value && primaryKey.value !== 'quote')
       items.push({
         key: 'quote',
@@ -261,7 +275,7 @@ async function onMenuSelect(key: string) {
     case 'complete':
       return emit('complete');
     case 'payment':
-      return emit('payment');
+      return gatewayPayment.value ? emit('payments') : emit('payment');
     case 'quote':
       return emit('quote');
     case 'delivery':
@@ -327,9 +341,13 @@ async function onMenuSelect(key: string) {
         <Package :size="13" aria-hidden="true" />
         {{ order.items.length }} {{ order.items.length === 1 ? 'item' : 'itens' }}
       </span>
-      <span v-if="order.paymentConfirmedAt" class="order-fact is-paid">
+      <span v-if="paymentSatisfied" class="order-fact is-paid">
         <CheckCircle2 :size="13" aria-hidden="true" />
-        Pagamento confirmado
+        {{ order.payment?.state === 'paid_manual' ? 'Pago manualmente' : 'Pagamento confirmado' }}
+      </span>
+      <span v-else-if="order.status === 'CONFIRMED' && order.payment" class="order-fact is-due">
+        <Clock3 :size="13" aria-hidden="true" />
+        {{ order.payment.label }}
       </span>
       <span v-else-if="order.status === 'CONFIRMED'" class="order-fact is-due">
         <Clock3 :size="13" aria-hidden="true" />

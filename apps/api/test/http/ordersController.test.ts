@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/db/models.js', () => ({
   Conversation: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },
-  Order: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },
+  Order: { findOne: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn() },
+  Payment: { exists: vi.fn(), findOne: vi.fn() },
+  MercadoPagoConnection: { findOne: vi.fn() },
   userSettings: vi.fn(),
 }));
 vi.mock('../../src/services/engine.js', () => ({ emit: vi.fn(), send: vi.fn() }));
@@ -10,7 +12,7 @@ vi.mock('../../src/services/simulationChat.js', () => ({
   finishSimulationOrderReview: vi.fn(),
 }));
 
-import { Conversation, Order, userSettings } from '../../src/db/models.js';
+import { Conversation, Order, Payment, userSettings } from '../../src/db/models.js';
 import { send } from '../../src/services/engine.js';
 import { finishSimulationOrderReview } from '../../src/services/simulationChat.js';
 import { cancelOrder, confirmOrder } from '../../src/http/controllers/orders.controller.js';
@@ -45,6 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(Order.findOne).mockResolvedValue({ ...existingOrder } as any);
   vi.mocked(Order.findOneAndUpdate).mockResolvedValue({ ...confirmedOrder } as any);
+  vi.mocked(Payment.exists).mockResolvedValue(false as any);
   vi.mocked(Conversation.findOne).mockResolvedValue({
     _id: 'conversation-1',
     state: 'HUMAN',
@@ -69,7 +72,10 @@ describe('confirmação de pedido com entrega isenta', () => {
     );
 
     expect(result).toMatchObject({ noticeSent: true });
-    const update = vi.mocked(Order.findOneAndUpdate).mock.calls[0]?.[1] as any;
+    const update = vi
+      .mocked(Order.findOneAndUpdate)
+      .mock.calls.map((call) => call[1] as any)
+      .find((candidate) => candidate?.$set?.status === 'CONFIRMED');
     expect(update.$set).toMatchObject({
       status: 'CONFIRMED',
       orderValueCents: 9000,
@@ -98,7 +104,10 @@ describe('confirmação de pedido com entrega isenta', () => {
       { code: vi.fn() } as any,
     );
 
-    const update = vi.mocked(Order.findOneAndUpdate).mock.calls[0]?.[1] as any;
+    const update = vi
+      .mocked(Order.findOneAndUpdate)
+      .mock.calls.map((call) => call[1] as any)
+      .find((candidate) => candidate?.$set?.status === 'CONFIRMED');
     expect(update.$set).toMatchObject({
       deliveryFeeCents: 1850,
       deliveryFeeWaived: false,
@@ -145,10 +154,14 @@ describe('pedidos da simulação', () => {
     );
 
     expect(result).toMatchObject({ noticeSent: true });
-    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', {
-      action: 'order-confirmed',
-      body: expect.stringMatching(/^Entrega: gratuito \| Total: R\$\s90,00$/),
-    });
+    expect(finishSimulationOrderReview).toHaveBeenCalledWith(
+      'user-1',
+      {
+        action: 'order-confirmed',
+        body: expect.stringMatching(/^Entrega: gratuito \| Total: R\$\s90,00$/),
+      },
+      { allowAi: false },
+    );
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -164,7 +177,7 @@ describe('pedidos da simulação', () => {
     );
 
     expect(result).toMatchObject({ noticeSent: true });
-    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', null);
+    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', null, { allowAi: false });
   });
 
   it('exibe o aviso de cancelamento no chat da simulação', async () => {

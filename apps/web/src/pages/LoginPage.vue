@@ -3,6 +3,15 @@ import { LogIn, UserRound, Eye, EyeOff, LockKeyhole, LoaderCircle, Info } from '
 import { useAppContext } from '@/composables/appContext';
 import { DEMO_MODE } from '@/demo/flag';
 const { login, password, showPassword, error, busy, signIn } = useAppContext();
+
+function submitLogin(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const data = new FormData(form);
+  signIn({
+    login: String(data.get('login') || login.value).trim(),
+    password: String(data.get('password') || password.value),
+  });
+}
 </script>
 
 <template>
@@ -37,13 +46,14 @@ const { login, password, showPassword, error, busy, signIn } = useAppContext();
             Os dados são fictícios. Entre com qualquer usuário e senha para explorar o painel.
           </p>
         </div>
-        <form @submit.prevent="signIn" class="login-form">
+        <form @submit.prevent="submitLogin" class="login-form">
           <div class="login-field">
             <label for="login">Login</label>
             <div class="login-input-wrap">
               <UserRound :size="19" aria-hidden="true" />
               <input
                 id="login"
+                name="login"
                 class="field"
                 v-model="login"
                 autocomplete="username"
@@ -58,6 +68,7 @@ const { login, password, showPassword, error, busy, signIn } = useAppContext();
               <LockKeyhole :size="19" aria-hidden="true" />
               <input
                 id="password"
+                name="password"
                 class="field"
                 v-model="password"
                 :type="showPassword ? 'text' : 'password'"

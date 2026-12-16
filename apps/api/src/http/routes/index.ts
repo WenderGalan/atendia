@@ -14,6 +14,7 @@ import { registerCategoriesRoutes } from './categories.routes.js';
 import { registerWebhooksRoutes } from './webhooks.routes.js';
 import { registerSimulationRoutes } from './simulation.routes.js';
 import { registerWebsocketRoutes } from './websocket.routes.js';
+import { registerPaymentsRoutes } from './payments.routes.js';
 
 export function registerRoutes(app: FastifyInstance) {
   registerHealthRoutes(app);
@@ -27,6 +28,7 @@ export function registerRoutes(app: FastifyInstance) {
   registerConversationsRoutes(app);
   registerOrdersRoutes(app);
   registerDeliveriesRoutes(app);
+  registerPaymentsRoutes(app);
   registerKnowledgeRoutes(app);
   registerCategoriesRoutes(app);
   registerWebhooksRoutes(app);

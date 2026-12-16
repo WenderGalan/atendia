@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Bell, CheckCircle2, LoaderCircle, X } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import { renderOrderConfirmedMessage } from '@/utils/orderMessage';
@@ -15,11 +15,12 @@ const emit = defineEmits<{
       orderValueCents: number;
       paymentConfirmed: boolean;
       waiveDeliveryFee: boolean;
+      chargeCustomer: boolean;
     },
   ): void;
 }>();
 
-const { settings, formatWhatsappPhone, orderNoticeDefault } = useAppContext();
+const { settings, formatWhatsappPhone } = useAppContext();
 
 const message = computed(() => String(settings.value?.orderConfirmedMessage || '').trim());
 const simulation = computed(() => props.order.origin === 'simulation');
@@ -27,10 +28,17 @@ const orderNumber = computed(() =>
   props.order.number ? String(props.order.number) : props.order._id.slice(-6),
 );
 const orderValue = ref((props.order.orderValueCents || 0) / 100);
+const orderValueInput = ref<HTMLInputElement | null>(null);
 const paymentConfirmed = ref(!!props.order.paymentConfirmedAt);
+const chargeCustomer = ref(false);
 const waiveDeliveryFee = ref(!!props.order.deliveryFeeWaived);
-const notify = ref(!!message.value && orderNoticeDefault.value);
+const notify = ref(!!message.value && settings.value?.orderConfirmedNotifyEnabled !== false);
 const canNotify = computed(() => !!message.value);
+const linkVariable = /\{\{\s*link_pagamento\s*\}\}/i.test(message.value);
+const canCharge = computed(
+  () =>
+    !!settings.value?.mercadoPagoEnabled && !!settings.value?.mercadoPagoConfigured && linkVariable,
+);
 const deliveryFee = computed(() =>
   props.order.fulfillment === 'DELIVERY'
     ? props.order.deliveryFeeCents || props.order.quote?.feeCents || 0
@@ -48,10 +56,24 @@ const previewMessage = computed(() =>
     message.value,
     Math.max(0, Math.round(safeOrderValue.value * 100)),
     deliveryFee.value,
-    { deliveryFeeWaived: waiveDeliveryFee.value },
+    {
+      deliveryFeeWaived: waiveDeliveryFee.value,
+      paymentLink: chargeCustomer.value ? 'Link do Mercado Pago' : '',
+    },
   ),
 );
 const paymentBlocked = computed(() => paymentConfirmed.value && totalCents.value <= 0);
+const chargeBlocked = computed(() => chargeCustomer.value && totalCents.value <= 0);
+const chargeHint = computed(() => {
+  if (!notify.value) return 'Marque “Avisar o cliente” para cobrar.';
+  return simulation.value
+    ? 'Mostra o link de pagamento na conversa de simulação.'
+    : 'Envia o link de pagamento junto com a confirmação.';
+});
+if (canCharge.value && notify.value && totalCents.value > 0) {
+  chargeCustomer.value = true;
+  paymentConfirmed.value = false;
+}
 const money = (cents: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 const phone = computed(() =>
@@ -60,13 +82,29 @@ const phone = computed(() =>
     : props.order.contactName?.trim() || formatWhatsappPhone(props.order.chatId),
 );
 
+watch(notify, (value) => {
+  if (!value) chargeCustomer.value = false;
+});
+watch(chargeCustomer, (value) => {
+  if (value) paymentConfirmed.value = false;
+});
+watch(paymentConfirmed, (value) => {
+  if (value) chargeCustomer.value = false;
+});
+
+onMounted(async () => {
+  await nextTick();
+  orderValueInput.value?.focus();
+});
+
 function submit() {
-  if (paymentBlocked.value) return;
+  if (paymentBlocked.value || chargeBlocked.value) return;
   emit('confirm', {
     notify: canNotify.value && notify.value,
     orderValueCents: Math.max(0, Math.round(safeOrderValue.value * 100)),
     paymentConfirmed: paymentConfirmed.value,
     waiveDeliveryFee: waiveDeliveryFee.value && props.order.fulfillment === 'DELIVERY',
+    chargeCustomer: canCharge.value && notify.value && chargeCustomer.value,
   });
 }
 
@@ -118,6 +156,7 @@ function close() {
             <label class="label" for="order-value">Valor do pedido (R$)</label>
             <input
               id="order-value"
+              ref="orderValueInput"
               class="field"
               type="number"
               min="0"
@@ -159,14 +198,26 @@ function close() {
             <small>Libera a solicitação da entrega para este pedido.</small>
           </span>
         </label>
+        <label v-if="canCharge" class="notice-toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            :aria-checked="chargeCustomer"
+            v-model="chargeCustomer"
+            :disabled="loading || !notify"
+          />
+          <span>
+            <b>Cobrar o cliente pelo Mercado Pago</b>
+            <small>{{ chargeHint }}</small>
+          </span>
+        </label>
         <p v-if="paymentBlocked" class="field-error" role="alert">
           Informe o valor do pedido antes de marcar o pagamento.
         </p>
-
-        <p v-if="simulation" class="help-text mt-4">
-          Pedido de teste da simulação: o aviso escolhido aparece somente na conversa de simulação e
-          nunca é enviado ao WhatsApp.
+        <p v-if="chargeBlocked" class="field-error" role="alert">
+          Informe o valor do pedido antes de gerar a cobrança.
         </p>
+
         <label v-if="canNotify" class="notice-toggle">
           <input
             type="checkbox"
@@ -193,10 +244,11 @@ function close() {
             </small>
           </span>
         </label>
-        <div v-if="notify && message" class="conversation-state-preview notice-preview">
-          <span>
-            {{ simulation ? 'Mensagem que aparecerá na simulação' : 'Mensagem que será enviada' }}
-          </span>
+        <div
+          v-if="notify && message && !simulation"
+          class="conversation-state-preview notice-preview"
+        >
+          <span>Mensagem que será enviada</span>
           <p>{{ previewMessage }}</p>
         </div>
         <p v-else-if="!canNotify" class="help-text">
@@ -215,13 +267,21 @@ function close() {
           <button
             class="btn"
             type="button"
-            :disabled="loading || paymentBlocked"
+            :disabled="loading || paymentBlocked || chargeBlocked"
             :aria-busy="loading"
             @click="submit"
           >
             <LoaderCircle v-if="loading" :size="17" class="spin" aria-hidden="true" />
             <Bell v-else :size="17" aria-hidden="true" />
-            {{ loading ? 'Confirmando…' : 'Confirmar pedido' }}
+            {{
+              loading
+                ? chargeCustomer
+                  ? 'Confirmando e gerando link…'
+                  : 'Confirmando…'
+                : chargeCustomer
+                  ? 'Confirmar e cobrar'
+                  : 'Confirmar pedido'
+            }}
           </button>
         </div>
       </div>

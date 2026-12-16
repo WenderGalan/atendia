@@ -43,6 +43,7 @@ const {
   refreshDelivery,
   cancelOrderDelivery,
   updateOrder,
+  setPage,
 } = useAppContext();
 
 const filters: { value: OrderStatus | ''; label: string; icon: typeof Clock3 }[] = [
@@ -86,6 +87,7 @@ async function onConfirm(payload: {
   orderValueCents: number;
   paymentConfirmed: boolean;
   waiveDeliveryFee: boolean;
+  chargeCustomer: boolean;
 }) {
   if (!confirmTarget.value) return;
   const done = await confirmOrder(confirmTarget.value, payload);
@@ -223,6 +225,7 @@ async function onSave(input: OrderInput) {
         @complete="completeOrder(order)"
         @quote="quoteOrder(order)"
         @payment="confirmPayment(order)"
+        @payments="setPage('payments')"
         @request-delivery="deliveryTarget = order"
         @refresh-delivery="refreshDelivery(order)"
         @cancel-delivery="cancelOrderDelivery(order)"

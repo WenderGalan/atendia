@@ -164,6 +164,7 @@ async function completeAiReply(
       defaultState: context?.defaultState,
       timeZone: config.BUSINESS_TIME_ZONE,
       receivedMessage: settings.orderReceivedMessage,
+      receivedMessageEnabled: settings.orderReceivedNotifyEnabled !== false,
     });
     const draft = turn.draft;
     if (draft.fulfillment === 'DELIVERY' && hasDeliveryAddress(draft.address))

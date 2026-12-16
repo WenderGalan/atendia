@@ -8,6 +8,7 @@
     "dev:api": "npm run dev -w @atendia/api",
     "dev:web": "npm run dev -w @atendia/web",
     "build": "npm run build --workspaces",
+    "build:demo": "npm run build:demo -w @atendia/web",
     "test": "npm run test -w @atendia/api",
     "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.json",
     "lint": "eslint apps scripts e2e playwright.config.ts playwright.live.config.ts eslint.config.mjs && prettier --check \"apps/**/*.{css,html,json}\" vercel.json package.json",

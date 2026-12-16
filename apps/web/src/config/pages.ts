@@ -4,6 +4,7 @@ export const pageIds = [
   'inbox',
   'orders',
   'deliveries',
+  'payments',
   'knowledge',
   'settings',
   'account',
@@ -31,6 +32,10 @@ export const pageMeta: Record<Page, { title: string; subtitle: string }> = {
   deliveries: {
     title: 'Entregas',
     subtitle: 'Cotações, entregas de pedidos e avulsas.',
+  },
+  payments: {
+    title: 'Pagamentos',
+    subtitle: 'Cobranças dos pedidos e confirmação pelo Mercado Pago.',
   },
   knowledge: {
     title: 'Conhecimento',

@@ -17,6 +17,10 @@ import {
   startOrderScheduledAlerts,
   stopOrderScheduledAlerts,
 } from './services/orderScheduleAlerts.js';
+import {
+  startPaymentWebhookWorker,
+  stopPaymentWebhookWorker,
+} from './services/paymentWebhookWorker.js';
 
 const app = await buildApp();
 await mongoose.connect(config.MONGO_URL);
@@ -36,6 +40,7 @@ startJobs();
 startWaitingAlerts(emit, (error, context) => app.log.warn({ err: error }, context));
 startOrderScheduledAlerts(emit, (error, context) => app.log.warn({ err: error }, context));
 startKnowledgeAnalysisWorker(app.log);
+startPaymentWebhookWorker(app.log);
 if (process.env.NODE_ENV === 'production') {
   const root = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   if (!existsSync(root)) throw new Error('Build web ausente. Execute npm run build.');
@@ -48,6 +53,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
     stopWaitingAlerts();
     stopOrderScheduledAlerts();
     stopKnowledgeAnalysisWorker();
+    stopPaymentWebhookWorker();
     await app.close();
     await mongoose.disconnect();
     process.exit(0);
