@@ -66,7 +66,7 @@ Regras do mock:
 - Não use colunas fixas que fiquem vazias quando um bloco opcional não existe; prefira linhas e grades fluidas.
 - Ícones de copiar são botões transparentes, sem borda/caixa, com área de toque de pelo menos 36 px e feedback por toast.
 - Configurações usam submenus na própria árvore de navegação: o item “Configurações” expande as seções no menu lateral/drawer e a toolbar mostra o nome da seção ativa. Não crie uma lista de subseções dentro da página.
-- Campos de mensagem com variáveis usam `components/settings/MessageEditor.vue`: as variáveis ficam em chips arrastáveis e clicáveis acima do campo e são inseridas no cursor (ou no ponto de soltura). Não repita a lista de variáveis em textos de ajuda.
+- Campos de mensagem com variáveis usam `components/settings/MessageEditor.vue`: as variáveis ficam em um menu suspenso **Variáveis**, com itens arrastáveis e clicáveis, e são inseridas no cursor (ou no ponto de soltura). Mostre somente o nome amigável da variável, sem a sintaxe técnica com chaves. Não repita a lista de variáveis em textos de ajuda.
 
 ### Ações e feedback
 

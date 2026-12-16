@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
-import { Braces, Eye, EyeOff } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ChevronDown, Eye, EyeOff, GripVertical, Plus } from 'lucide-vue-next';
 import type { MessageVariable } from '@/types/ui';
 
 const props = withDefaults(
@@ -26,12 +26,16 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (event: 'update:modelValue', value: string): void }>();
 const field = ref<HTMLTextAreaElement | null>(null);
+const variablesRoot = ref<HTMLElement | null>(null);
+const variablesButton = ref<HTMLButtonElement | null>(null);
+const variablesOpen = ref(false);
 const dragging = ref(false);
 const simulating = ref(false);
 const savedSelection = ref<{ start: number; end: number } | null>(null);
 const canSimulate = computed(
   () => props.variables.length > 0 && !!String(props.modelValue || '').trim(),
 );
+const variablesMenuId = computed(() => (props.id ? `${props.id}-variables` : undefined));
 const simulatedText = computed(() => {
   const samples = new Map(
     props.variables.map((variable) => [variable.token.toLowerCase(), variable.sample]),
@@ -45,7 +49,41 @@ const simulatedText = computed(() => {
 function toggleSimulation() {
   if (!simulating.value && !canSimulate.value) return;
   simulating.value = !simulating.value;
-  if (simulating.value) dragging.value = false;
+  if (simulating.value) {
+    dragging.value = false;
+    variablesOpen.value = false;
+  }
+}
+
+function toggleVariables() {
+  if (props.disabled || simulating.value) return;
+  variablesOpen.value = !variablesOpen.value;
+}
+
+function closeVariables() {
+  variablesOpen.value = false;
+}
+
+function chooseVariable(token: string) {
+  insertAt(token);
+  variablesOpen.value = false;
+}
+
+function onDocumentPointerDown(event: Event) {
+  if (dragging.value || !variablesOpen.value || variablesRoot.value?.contains(event.target as Node))
+    return;
+  variablesOpen.value = false;
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !variablesOpen.value) return;
+  variablesOpen.value = false;
+  variablesButton.value?.focus();
+}
+
+function onVariablesFocusOut(event: FocusEvent) {
+  if (dragging.value) return;
+  if (!variablesRoot.value?.contains(event.relatedTarget as Node)) variablesOpen.value = false;
 }
 
 function rememberSelection() {
@@ -94,6 +132,7 @@ function startDrag(event: DragEvent, token: string) {
 
 function endDrag() {
   dragging.value = false;
+  variablesOpen.value = false;
 }
 
 function caretOffsetAt(event: DragEvent) {
@@ -112,6 +151,7 @@ function caretOffsetAt(event: DragEvent) {
 
 function onDrop(event: DragEvent) {
   dragging.value = false;
+  variablesOpen.value = false;
   if (props.disabled || simulating.value) return;
   const token = event.dataTransfer?.getData('application/x-atendia-variable');
   if (!token) return;
@@ -121,51 +161,90 @@ function onDrop(event: DragEvent) {
 function onInput(event: Event) {
   emit('update:modelValue', (event.target as HTMLTextAreaElement).value);
 }
+
+watch(
+  () => [props.disabled, simulating.value],
+  () => {
+    if (props.disabled || simulating.value) variablesOpen.value = false;
+  },
+);
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+  document.addEventListener('keydown', onDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown);
+  document.removeEventListener('keydown', onDocumentKeydown);
+});
 </script>
 
 <template>
   <div class="message-editor" :class="{ dragging, simulating }">
     <div v-if="label || variables.length" class="message-editor-head">
       <label v-if="label" class="label" :for="id">{{ label }}</label>
-      <button
-        v-if="variables.length"
-        class="btn btn-soft btn-sm message-editor-simulate"
-        type="button"
-        :aria-pressed="simulating"
-        :aria-controls="id ? `${id}-preview` : undefined"
-        :disabled="!simulating && !canSimulate"
-        :title="
-          simulating
-            ? 'Voltar a editar a mensagem'
-            : canSimulate
-              ? 'Mostrar a mensagem com valores de exemplo'
-              : 'Escreva a mensagem antes de simular'
-        "
-        @click="toggleSimulation"
-      >
-        <EyeOff v-if="simulating" :size="15" aria-hidden="true" />
-        <Eye v-else :size="15" aria-hidden="true" />
-        {{ simulating ? 'Fechar simulação' : 'Simular' }}
-      </button>
-    </div>
-    <div v-if="variables.length" class="message-editor-vars">
-      <span>Variáveis</span>
-      <button
-        v-for="variable in variables"
-        :key="variable.token"
-        class="variable-chip"
-        type="button"
-        draggable="true"
-        :disabled="disabled || simulating"
-        :aria-label="`Inserir variável ${variable.label}`"
-        :title="`Arraste para o texto ou clique para inserir ${variable.label}`"
-        @click="insertAt(variable.token)"
-        @dragstart="startDrag($event, variable.token)"
-        @dragend="endDrag"
-      >
-        <Braces :size="13" aria-hidden="true" />
-        {{ variable.label }}
-      </button>
+      <div v-if="variables.length" class="message-editor-actions">
+        <div ref="variablesRoot" class="message-editor-variables" @focusout="onVariablesFocusOut">
+          <button
+            ref="variablesButton"
+            class="btn btn-soft btn-sm message-editor-variables-trigger"
+            type="button"
+            aria-haspopup="menu"
+            :aria-expanded="variablesOpen"
+            :aria-controls="variablesMenuId"
+            :disabled="disabled || simulating"
+            @click="toggleVariables"
+          >
+            <Plus :size="15" aria-hidden="true" />
+            Variáveis
+            <ChevronDown :size="14" class="message-editor-variables-chevron" aria-hidden="true" />
+          </button>
+          <div
+            v-if="variablesOpen"
+            :id="variablesMenuId"
+            class="message-editor-variables-menu"
+            role="menu"
+            aria-label="Variáveis disponíveis"
+          >
+            <button
+              v-for="variable in variables"
+              :key="variable.token"
+              class="message-variable-option"
+              type="button"
+              role="menuitem"
+              draggable="true"
+              :disabled="disabled || simulating"
+              :title="`Arraste para o texto ou clique para inserir ${variable.label}`"
+              @click="chooseVariable(variable.token)"
+              @dragstart="startDrag($event, variable.token)"
+              @dragend="endDrag"
+            >
+              <GripVertical :size="14" aria-hidden="true" />
+              <span>{{ variable.label }}</span>
+            </button>
+          </div>
+        </div>
+        <button
+          class="btn btn-soft btn-sm message-editor-simulate"
+          type="button"
+          :aria-pressed="simulating"
+          :aria-controls="id ? `${id}-preview` : undefined"
+          :disabled="!simulating && !canSimulate"
+          :title="
+            simulating
+              ? 'Voltar a editar a mensagem'
+              : canSimulate
+                ? 'Mostrar a mensagem com valores de exemplo'
+                : 'Escreva a mensagem antes de simular'
+          "
+          @click="toggleSimulation"
+        >
+          <EyeOff v-if="simulating" :size="15" aria-hidden="true" />
+          <Eye v-else :size="15" aria-hidden="true" />
+          {{ simulating ? 'Fechar simulação' : 'Simular' }}
+        </button>
+      </div>
     </div>
     <textarea
       :id="id"
