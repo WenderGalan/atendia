@@ -81,6 +81,14 @@ const settingsSchema = new Schema(
       type: String,
       default: 'Encerramos este atendimento por inatividade. Envie uma nova mensagem se precisar.',
     },
+    handoffNotifyEnabled: { type: Boolean, default: true },
+    orderNotifyEnabled: { type: Boolean, default: true },
+    orderScheduledNotifyEnabled: { type: Boolean, default: true },
+    orderScheduledNotifyMinutes: { type: Number, default: 60, min: 1, max: 1440 },
+    knowledgeCompletedNotifyEnabled: { type: Boolean, default: true },
+    knowledgeFailedNotifyEnabled: { type: Boolean, default: true },
+    waitingAlertEnabled: { type: Boolean, default: true },
+    waitingAlertMinutes: { type: Number, default: 15, min: 1, max: 1440 },
     ordersEnabled: { type: Boolean, default: false },
     orderDeliveryEnabled: { type: Boolean, default: true },
     orderPickupEnabled: { type: Boolean, default: true },
@@ -173,6 +181,8 @@ const conversationSchema = new Schema(
     lastAgentMessageAt: Date,
     warningDueAt: Date,
     closeDueAt: Date,
+    attendantWaitingSince: Date,
+    attendantAlertedAt: Date,
     inactivityStage: {
       type: String,
       enum: ['none', 'waiting_warning', 'waiting_close'],
@@ -190,6 +200,10 @@ const conversationSchema = new Schema(
       type: [new Schema({ messageId: String, description: String }, { _id: false })],
       default: [],
     },
+    audioTranscriptions: {
+      type: [new Schema({ messageId: String, text: String }, { _id: false })],
+      default: [],
+    },
     recentOutboundIds: { type: [String], default: [] },
     outboundPendingUntil: Date,
     sendLeaseUntil: Date,
@@ -199,6 +213,7 @@ const conversationSchema = new Schema(
 );
 conversationSchema.index({ userId: 1, chatId: 1 }, { unique: true });
 conversationSchema.index({ userId: 1, state: 1, updatedAt: -1 });
+conversationSchema.index({ userId: 1, state: 1, attendantWaitingSince: 1 });
 export const Conversation = mongoose.model('Conversation', conversationSchema);
 const analyticsEventSchema = new Schema(
   {
@@ -307,6 +322,7 @@ const orderSchema = new Schema(
     address: { type: orderAddressSubSchema, default: () => emptyOrderAddress() },
     scheduleText: { type: String, default: '' },
     scheduledFor: Date,
+    scheduledAlertedFor: Date,
     notes: { type: String, default: '' },
     number: { type: Number },
     summary: { type: String, required: true },
@@ -314,6 +330,7 @@ const orderSchema = new Schema(
     delivery: { type: orderDeliverySubSchema, default: undefined },
     orderValueCents: { type: Number, default: 0, min: 0 },
     deliveryFeeCents: { type: Number, default: 0, min: 0 },
+    deliveryFeeWaived: { type: Boolean, default: false },
     totalCents: { type: Number, default: 0, min: 0 },
     packageWeightKg: { type: Number, min: 0, max: 20 },
     paymentConfirmedAt: Date,
@@ -325,6 +342,7 @@ const orderSchema = new Schema(
   opts,
 );
 orderSchema.index({ userId: 1, status: 1, createdAt: -1 });
+orderSchema.index({ userId: 1, status: 1, scheduledFor: 1 });
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ userId: 1, chatId: 1, createdAt: -1 });
 orderSchema.index({ userId: 1, completedAt: -1 });

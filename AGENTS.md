@@ -146,6 +146,7 @@ Regras do mock:
 - Inscrições inválidas (`401`, `403`, `404`, `410`) devem ser removidas.
 - O clique na notificação deve abrir a central/conversa via deep link `?chat=<chatId>`.
 - Testes de push também devem aparecer na central de notificações.
+- Toda notificação nova deve ter uma opção para ligar/desligar em **Configurações → Notificações**, na seção do assunto correspondente, ligada por padrão. O código deve consultar essa preferência antes de persistir a notificação na central e antes do push. Atualize o mock de demonstração, a documentação do banco, `docs/FUNCIONALIDADES.md` e os testes no mesmo trabalho.
 
 ## Segurança
 

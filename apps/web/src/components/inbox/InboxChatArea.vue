@@ -23,6 +23,7 @@ const {
   busy,
   selected,
   messages,
+  resolvingMessageId,
   messagesLoading,
   messagesViewport,
   editor,
@@ -156,7 +157,7 @@ const {
                 v-if="!selected.simulation && !m.fromMe"
                 class="text-action text-[11px]"
                 type="button"
-                :disabled="busy"
+                :disabled="busy || !!resolvingMessageId"
                 @click="suggestReply(m)"
               >
                 <Sparkles :size="13" />
@@ -165,10 +166,14 @@ const {
               <button
                 v-if="!selected.simulation && !m.fromMe"
                 class="text-action text-[11px]"
+                type="button"
+                :disabled="busy || !!resolvingMessageId"
+                :aria-busy="resolvingMessageId === m.id"
                 @click="fromMessage(m)"
               >
-                <Plus :size="13" />
-                Criar tópico
+                <LoaderCircle v-if="resolvingMessageId === m.id" :size="13" class="spin" />
+                <Plus v-else :size="13" />
+                {{ resolvingMessageId === m.id ? 'Lendo mídia…' : 'Criar tópico' }}
               </button>
               <span v-if="selected.simulation && m.action" class="text-[10px] text-slate-400">
                 {{

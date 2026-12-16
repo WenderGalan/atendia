@@ -511,4 +511,63 @@ describe('fluxo de coleta do pedido', () => {
       'address.city',
     ]);
   });
+
+  it('não herda o horário de um pedido anterior em um pedido novo', () => {
+    const result = applyOrderTurn({
+      draft: null,
+      decision: decision({
+        intent: 'collect',
+        items: [{ description: 'Ração', quantity: '1' }],
+        fulfillment: 'DELIVERY',
+        address: { street: 'Rua A', number: '10', city: 'Campo Grande' },
+        scheduleText: 'amanhã de tarde às 17',
+        scheduledFor: '2026-12-17T17:00:00-04:00',
+      }),
+      question: 'Quero 1 ração para entrega',
+      ...base,
+    });
+    expect(result.draft.scheduleText).toBe('');
+    expect(result.draft.scheduledFor).toBeUndefined();
+    expect(result.missing).toContain('schedule');
+    expect(result.action).toBe('ask');
+    expect(result.reply).toMatch(/quando/i);
+  });
+
+  it('troca o horário do rascunho quando o cliente pede para receber agora', () => {
+    const draft = draftWith();
+    const result = applyOrderTurn({
+      draft,
+      decision: decision({
+        intent: 'collect',
+        scheduleText: 'amanhã de tarde às 17',
+        scheduledFor: '2026-12-17T17:00:00-04:00',
+      }),
+      question: 'Quero pra entrega agora',
+      ...base,
+    });
+    expect(result.draft.scheduleText).toBe('agora');
+    expect(result.draft.scheduledFor).toBeUndefined();
+    expect(result.action).toBe('summary');
+    expect(result.reply).toContain('Quando: agora');
+  });
+
+  it('usa "agora" em um pedido novo mesmo se a extração repetir o horário anterior', () => {
+    const result = applyOrderTurn({
+      draft: null,
+      decision: decision({
+        intent: 'collect',
+        items: [{ description: 'Carne moída', quantity: '10 kg' }],
+        fulfillment: 'DELIVERY',
+        address: { street: 'Rua A', number: '10', city: 'Campo Grande' },
+        scheduleText: 'amanhã de tarde às 17',
+        scheduledFor: '2026-12-17T17:00:00-04:00',
+      }),
+      question: 'Quero 10 kg de carne moída pra entrega agora',
+      ...base,
+    });
+    expect(result.draft.scheduleText).toBe('agora');
+    expect(result.draft.scheduledFor).toBeUndefined();
+    expect(result.action).toBe('summary');
+    expect(result.reply).toContain('Quando: agora');
+  });
 });

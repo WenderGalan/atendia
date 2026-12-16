@@ -6,6 +6,7 @@ import {
   sendMessage,
   takeoverConversation,
   closeConversation,
+  messageContent,
   suggestReply,
 } from '../controllers/conversations.controller.js';
 
@@ -34,6 +35,11 @@ export function registerConversationsRoutes(app: FastifyInstance) {
     '/api/conversations/:id/close',
     schema('Encerrar atendimento', 'Conversations'),
     closeConversation,
+  );
+  app.post(
+    '/api/conversations/:id/message-content',
+    schema('Ler conteúdo de imagem ou áudio da mensagem', 'Conversations'),
+    messageContent,
   );
   app.post(
     '/api/conversations/:id/suggest-reply',

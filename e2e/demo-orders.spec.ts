@@ -107,3 +107,17 @@ test('pedido zerado com entrega permite confirmar só o pagamento da entrega', a
   await expect(card.getByText('Confirmado', { exact: true })).toBeVisible();
   await expect(card.getByText('Pagamento confirmado')).toBeVisible();
 });
+
+test('isentar entrega no confirmar tira o frete do total', async ({ page }) => {
+  await loginDemo(page);
+  await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
+  const card = page.locator('.order-card').filter({ hasText: '#101' }).first();
+  await card.getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await page.locator('#order-value').fill('100');
+  await expect(page.locator('.order-payment-total')).toContainText('112,50');
+  await page.getByRole('checkbox', { name: /Isentar entrega/ }).check();
+  await expect(page.locator('.order-payment-total')).toContainText('100,00');
+  await page.getByRole('button', { name: 'Confirmar pedido' }).click();
+  await expect(card).toContainText('Entrega isenta');
+  await expect(card).toContainText('100,00');
+});

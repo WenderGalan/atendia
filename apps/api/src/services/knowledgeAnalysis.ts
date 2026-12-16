@@ -15,7 +15,9 @@ import {
   knowledgeAnalysisFailedNotification,
   knowledgeSuggestionsNotification,
   sendNotificationToUser,
+  teamNotificationEnabled,
   type PushPayload,
+  type TeamNotificationKind,
 } from './notifications.js';
 import { emit } from './engine.js';
 
@@ -251,8 +253,15 @@ async function fetchChatMessages(sessionName: string, chatId: string, period: Kn
   }
 }
 
-async function notifyRun(userId: string, runId: string, payload: PushPayload) {
+async function notifyRun(
+  userId: string,
+  runId: string,
+  payload: PushPayload,
+  kind: TeamNotificationKind,
+) {
   try {
+    const settings = await userSettings(userId);
+    if (!teamNotificationEnabled(settings, kind)) return;
     const notification = await createNotification(userId, payload, 'knowledge');
     emit(userId, 'notification.created', notification);
     void sendNotificationToUser(userId, payload, (error, status) =>
@@ -292,6 +301,7 @@ async function failRun(run: any, error: unknown) {
     String(run.userId),
     String(run._id),
     knowledgeAnalysisFailedNotification(String(run._id), message),
+    'knowledge-failed',
   );
 }
 
@@ -344,6 +354,7 @@ async function completeRun(run: any, stats: RunStats, suggestions: any[]) {
       partial: stats.partial,
       truncated: stats.truncated,
     }),
+    'knowledge-completed',
   );
 }
 
@@ -496,6 +507,7 @@ async function recoverStaleRuns(immediate = false) {
       String(run.userId),
       String(run._id),
       knowledgeAnalysisFailedNotification(String(run._id), message),
+      'knowledge-failed',
     );
   }
 }

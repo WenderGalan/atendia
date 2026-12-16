@@ -9,6 +9,7 @@ import {
   buildOrderConfirmedMessage,
   buildOrderSearchFilter,
   buildOrderSummary,
+  orderDeliveryFeeCents,
   orderPayableCents,
   orderUpdateSchema,
 } from '../../services/orders.js';
@@ -66,7 +67,10 @@ export async function updateOrder(req: FastifyRequest, reply: FastifyReply) {
     reply.code(409);
     return { error: 'Pedido não encontrado ou já revisado' };
   }
-  if (data.scheduleText !== order.scheduleText) order.set('scheduledFor', null);
+  if (data.scheduleText !== order.scheduleText) {
+    order.set('scheduledFor', null);
+    order.set('scheduledAlertedFor', null);
+  }
   order.set({
     items: data.items,
     fulfillment: data.fulfillment,
@@ -87,11 +91,12 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
     reply.code(404);
     return { error: 'Pedido não encontrado' };
   }
-  const { notify, orderValueCents, paymentConfirmed } = z
+  const { notify, orderValueCents, paymentConfirmed, waiveDeliveryFee } = z
     .object({
       notify: z.boolean().default(true),
       orderValueCents: z.number().int().min(0).max(100_000_000).optional(),
       paymentConfirmed: z.boolean().default(false),
+      waiveDeliveryFee: z.boolean().default(false),
     })
     .parse(req.body ?? {});
   const existing = await Order.findOne({
@@ -104,7 +109,9 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
     return { error: 'Pedido não encontrado ou já revisado' };
   }
   const value = orderValueCents ?? existing.orderValueCents ?? 0;
-  const deliveryFee = existing.fulfillment === 'DELIVERY' ? existing.quote?.feeCents || 0 : 0;
+  const deliveryFeeWaived = !!waiveDeliveryFee && existing.fulfillment === 'DELIVERY';
+  const deliveryFee =
+    existing.fulfillment === 'DELIVERY' && !deliveryFeeWaived ? existing.quote?.feeCents || 0 : 0;
   const total = orderPayableCents(value, deliveryFee);
   if (paymentConfirmed && total <= 0) {
     reply.code(400);
@@ -118,6 +125,7 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
         confirmedAt: new Date(),
         orderValueCents: value,
         deliveryFeeCents: deliveryFee,
+        deliveryFeeWaived,
         totalCents: total,
         ...(paymentConfirmed
           ? { paymentConfirmedAt: existing.paymentConfirmedAt || new Date() }
@@ -148,6 +156,7 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
                 settings.orderConfirmedMessage,
                 order.orderValueCents || 0,
                 order.deliveryFeeCents || 0,
+                { deliveryFeeWaived: order.deliveryFeeWaived },
               ),
               settings.automaticReplyFooter,
             ),
@@ -171,6 +180,8 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
           inactivityStage: 'none',
           warningDueAt: null,
           closeDueAt: null,
+          attendantWaitingSince: null,
+          attendantAlertedAt: null,
         },
         $inc: { conversationVersion: 1 },
       },
@@ -196,7 +207,7 @@ export async function confirmPayment(req: FastifyRequest, reply: FastifyReply) {
     reply.code(409);
     return { error: 'Pedido não encontrado ou ainda não confirmado' };
   }
-  const deliveryFee = order.fulfillment === 'DELIVERY' ? order.quote?.feeCents || 0 : 0;
+  const deliveryFee = orderDeliveryFeeCents(order);
   const total = orderPayableCents(orderValueCents, deliveryFee);
   if (total <= 0) {
     reply.code(400);
@@ -266,6 +277,8 @@ export async function cancelOrder(req: FastifyRequest, reply: FastifyReply) {
           inactivityStage: 'none',
           warningDueAt: null,
           closeDueAt: null,
+          attendantWaitingSince: null,
+          attendantAlertedAt: null,
         },
         $inc: { conversationVersion: 1 },
       },

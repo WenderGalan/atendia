@@ -70,7 +70,7 @@ export async function deleteTopic(req: FastifyRequest) {
 export async function generateDraft(req: FastifyRequest) {
   const input = z
     .object({
-      question: z.string().max(500).optional(),
+      question: z.string().max(4000).optional(),
       notes: z.string().max(3000).optional(),
     })
     .parse(req.body ?? {});

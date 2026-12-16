@@ -969,7 +969,8 @@ input[type='checkbox']:disabled {
   border-color: #cbeee1;
   background: #f1faf7;
 }
-.notification-item-icon.kind-order {
+.notification-item-icon.kind-order,
+.notification-item-icon.kind-order-scheduled {
   background: #fff3d6;
   color: #8a5a00;
 }
@@ -980,6 +981,10 @@ input[type='checkbox']:disabled {
 .notification-item-icon.kind-handoff {
   background: #e7f7ee;
   color: #087c52;
+}
+.notification-item-icon.kind-waiting {
+  background: #fff0df;
+  color: #a34a0a;
 }
 .notification-item-icon.kind-knowledge {
   background: #ede9fe;
@@ -3242,17 +3247,42 @@ input[type='checkbox']:disabled {
   }
   .attendant-time-slot {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) 28px;
-    gap: 4px;
+    grid-template-columns: auto minmax(0, 1fr) 36px;
+    grid-template-areas:
+      'start-label start-input remove'
+      'end-label end-input remove';
+    align-items: center;
+    gap: 6px 8px;
     width: 100%;
+    padding: 8px;
+    border: 1px solid #e3ecee;
+    border-radius: 10px;
+    background: #f8fbfb;
+  }
+  .attendant-time-slot label:nth-of-type(1) {
+    grid-area: start-label;
+  }
+  .attendant-time-slot label:nth-of-type(2) {
+    grid-area: end-label;
+  }
+  .attendant-time-slot input:nth-of-type(1) {
+    grid-area: start-input;
+  }
+  .attendant-time-slot input:nth-of-type(2) {
+    grid-area: end-input;
   }
   .attendant-time-slot .field {
     width: 100%;
     min-width: 0;
-    padding: 5px 4px;
+    height: 38px;
+    padding: 5px 7px;
+    font-size: 13px;
   }
   .attendant-remove-slot {
-    width: 28px;
+    grid-area: remove;
+    align-self: center;
+    width: 36px;
+    min-height: 36px;
   }
 }
 
@@ -4314,6 +4344,10 @@ html[data-theme='dark'] .notification-item-icon.kind-knowledge {
   background: #2c2250;
   color: #c4b5fd;
 }
+html[data-theme='dark'] .notification-item-icon.kind-waiting {
+  background: #4a2f1a;
+  color: #fdba74;
+}
 html[data-theme='dark'] h1,
 html[data-theme='dark'] h2,
 html[data-theme='dark'] h3,
@@ -4616,6 +4650,12 @@ html[data-theme='dark'] .conversation-state-preview {
   background: #1b2f3d;
   border-color: #264050;
 }
+@media (max-width: 600px) {
+  html[data-theme='dark'] .attendant-time-slot {
+    background: #0f1e2a;
+    border-color: #264050;
+  }
+}
 html[data-theme='dark'] .confirm-dialog .conversation-state-text {
   color: #b9cbd4;
 }
@@ -4847,6 +4887,72 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
 }
 .orders-settings-options.disabled {
   opacity: 0.72;
+}
+.notification-settings-intro {
+  grid-column: 1/-1;
+  margin-top: -4px;
+}
+.notification-settings-group {
+  grid-column: 1/-1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #e3ecee;
+  border-radius: 16px;
+  background: #fbfdfc;
+}
+.notification-settings-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.notification-settings-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e7f7ee;
+  color: #087c52;
+}
+.notification-settings-heading h3 {
+  margin: 1px 0 0;
+  color: #17364b;
+  font-size: 15px;
+  font-weight: 800;
+}
+.notification-settings-heading p {
+  margin: 2px 0 0;
+  color: #6b8386;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.notification-timing-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  align-items: start;
+  min-width: 0;
+}
+.notification-timing-settings.is-off {
+  grid-template-columns: minmax(0, 1fr);
+}
+.notification-timing-settings .settings-toggle {
+  grid-column: auto;
+}
+.notification-timing-settings > div {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .notification-settings-group {
+    padding: 14px;
+  }
+  .notification-timing-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .settings-toggle {
   display: flex;
@@ -5091,19 +5197,14 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
   padding-left: 34px;
 }
 .delivery-notify-settings {
-  grid-column: 1/-1;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 18px;
-  border-top: 1px solid #e3ecee;
+  min-width: 0;
 }
 .delivery-notify-settings .help-text {
   font-size: 12px;
   line-height: 1.45;
-}
-.delivery-notify-settings .delivery-address-heading b {
-  font-size: 14px;
 }
 .delivery-notify-list {
   display: flex;
@@ -5677,27 +5778,36 @@ html[data-theme='dark'] input[type='checkbox']:focus-visible {
 .order-payment-total strong {
   font-size: 18px;
 }
-.order-payment-check {
+.order-payment-check,
+.order-payment-waive {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
 }
-.order-payment-check input {
+.order-payment-check input,
+.order-payment-waive input {
   margin-top: 3px;
 }
-.order-payment-check span {
+.order-payment-check span,
+.order-payment-waive span {
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
-.order-payment-check b {
+.order-payment-check b,
+.order-payment-waive b {
   color: #1f3d3a;
   font-size: 12px;
 }
-.order-payment-check small {
+.order-payment-check small,
+.order-payment-waive small {
   color: #6b8280;
   font-size: 11px;
+}
+.order-payment-waive {
+  grid-column: 1 / -1;
+  margin-top: 2px;
 }
 .order-totals {
   display: flex;
@@ -6502,9 +6612,6 @@ html[data-theme='dark'] .delivery-notify-channels > small,
 html[data-theme='dark'] .delivery-channel-toggle {
   color: #9fb3bd;
 }
-html[data-theme='dark'] .delivery-notify-settings {
-  border-color: #264050;
-}
 html[data-theme='dark'] .delivery-webhook {
   border-color: #264050;
 }
@@ -6560,12 +6667,14 @@ html[data-theme='dark'] .order-payment-fields {
 html[data-theme='dark'] .order-payment-total,
 html[data-theme='dark'] .order-payment-total strong,
 html[data-theme='dark'] .order-payment-check b,
+html[data-theme='dark'] .order-payment-waive b,
 html[data-theme='dark'] .order-totals strong {
   color: #e6eef2;
 }
 html[data-theme='dark'] .order-payment-line,
 html[data-theme='dark'] .order-payment-total,
 html[data-theme='dark'] .order-payment-check small,
+html[data-theme='dark'] .order-payment-waive small,
 html[data-theme='dark'] .order-totals {
   color: #9fb3bd;
 }
@@ -6609,6 +6718,20 @@ html[data-theme='dark'] .orders-knowledge-card:hover:not(:disabled) {
 html[data-theme='dark'] .orders-settings-options {
   background: #0f1d28;
   border-color: #264050;
+}
+html[data-theme='dark'] .notification-settings-group {
+  background: #0f1d28;
+  border-color: #264050;
+}
+html[data-theme='dark'] .notification-settings-heading h3 {
+  color: #e6eef2;
+}
+html[data-theme='dark'] .notification-settings-heading p {
+  color: #9fb3bd;
+}
+html[data-theme='dark'] .notification-settings-icon {
+  background: #123c38;
+  color: #6ee7d4;
 }
 html[data-theme='dark'] .settings-toggle b {
   color: #e6eef2;
@@ -7944,6 +8067,19 @@ html[data-theme='dark'] .new-delivery-actions {
   display: grid;
   gap: 6px;
 }
+.message-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.message-editor-head .label {
+  margin-bottom: 0;
+}
+.message-editor-simulate {
+  margin-left: auto;
+}
 .message-editor-vars {
   display: flex;
   flex-wrap: wrap;
@@ -7996,6 +8132,29 @@ html[data-theme='dark'] .new-delivery-actions {
 .message-editor-hint {
   margin-top: 0;
 }
+.message-editor-preview {
+  padding: 10px 12px;
+  border: 1px solid #cbdfe0;
+  border-radius: 10px;
+  background: #f4faf9;
+}
+.message-editor-preview > span {
+  color: #0f766e;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.message-editor-preview p {
+  margin-top: 6px;
+  max-height: 150px;
+  overflow: auto;
+  color: #35566a;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 html[data-theme='dark'] .variable-chip {
   border-color: #2b645b;
   background: #12302e;
@@ -8007,6 +8166,16 @@ html[data-theme='dark'] .variable-chip:hover:not(:disabled) {
 html[data-theme='dark'] .message-editor.dragging textarea {
   border-color: #2dd4bf;
   box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18);
+}
+html[data-theme='dark'] .message-editor-preview {
+  border-color: #264050;
+  background: #1b2f3d;
+}
+html[data-theme='dark'] .message-editor-preview > span {
+  color: #7fe3d6;
+}
+html[data-theme='dark'] .message-editor-preview p {
+  color: #b9cbd4;
 }
 
 /* Ações do Conhecimento no mobile */

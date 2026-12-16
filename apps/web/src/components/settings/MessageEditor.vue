@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
-import { Braces } from 'lucide-vue-next';
+import { computed, nextTick, ref } from 'vue';
+import { Braces, Eye, EyeOff } from 'lucide-vue-next';
 import type { MessageVariable } from '@/types/ui';
 
 const props = withDefaults(
@@ -27,7 +27,26 @@ const props = withDefaults(
 const emit = defineEmits<{ (event: 'update:modelValue', value: string): void }>();
 const field = ref<HTMLTextAreaElement | null>(null);
 const dragging = ref(false);
+const simulating = ref(false);
 const savedSelection = ref<{ start: number; end: number } | null>(null);
+const canSimulate = computed(
+  () => props.variables.length > 0 && !!String(props.modelValue || '').trim(),
+);
+const simulatedText = computed(() => {
+  const samples = new Map(
+    props.variables.map((variable) => [variable.token.toLowerCase(), variable.sample]),
+  );
+  return String(props.modelValue || '').replace(
+    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+    (match, token: string) => samples.get(token.toLowerCase()) ?? match,
+  );
+});
+
+function toggleSimulation() {
+  if (!simulating.value && !canSimulate.value) return;
+  simulating.value = !simulating.value;
+  if (simulating.value) dragging.value = false;
+}
 
 function rememberSelection() {
   const element = field.value;
@@ -36,7 +55,7 @@ function rememberSelection() {
 }
 
 function insertAt(token: string, offset?: number | null) {
-  if (props.disabled) return;
+  if (props.disabled || simulating.value) return;
   const element = field.value;
   const value = String(props.modelValue || '');
   const focused = !!element && document.activeElement === element;
@@ -63,7 +82,7 @@ function insertAt(token: string, offset?: number | null) {
 }
 
 function startDrag(event: DragEvent, token: string) {
-  if (props.disabled) {
+  if (props.disabled || simulating.value) {
     event.preventDefault();
     return;
   }
@@ -93,7 +112,7 @@ function caretOffsetAt(event: DragEvent) {
 
 function onDrop(event: DragEvent) {
   dragging.value = false;
-  if (props.disabled) return;
+  if (props.disabled || simulating.value) return;
   const token = event.dataTransfer?.getData('application/x-atendia-variable');
   if (!token) return;
   insertAt(token, caretOffsetAt(event));
@@ -105,8 +124,30 @@ function onInput(event: Event) {
 </script>
 
 <template>
-  <div class="message-editor" :class="{ dragging }">
-    <label v-if="label" class="label" :for="id">{{ label }}</label>
+  <div class="message-editor" :class="{ dragging, simulating }">
+    <div v-if="label || variables.length" class="message-editor-head">
+      <label v-if="label" class="label" :for="id">{{ label }}</label>
+      <button
+        v-if="variables.length"
+        class="btn btn-soft btn-sm message-editor-simulate"
+        type="button"
+        :aria-pressed="simulating"
+        :aria-controls="id ? `${id}-preview` : undefined"
+        :disabled="!simulating && !canSimulate"
+        :title="
+          simulating
+            ? 'Voltar a editar a mensagem'
+            : canSimulate
+              ? 'Mostrar a mensagem com valores de exemplo'
+              : 'Escreva a mensagem antes de simular'
+        "
+        @click="toggleSimulation"
+      >
+        <EyeOff v-if="simulating" :size="15" aria-hidden="true" />
+        <Eye v-else :size="15" aria-hidden="true" />
+        {{ simulating ? 'Fechar simulação' : 'Simular' }}
+      </button>
+    </div>
     <div v-if="variables.length" class="message-editor-vars">
       <span>Variáveis</span>
       <button
@@ -115,7 +156,7 @@ function onInput(event: Event) {
         class="variable-chip"
         type="button"
         draggable="true"
-        :disabled="disabled"
+        :disabled="disabled || simulating"
         :aria-label="`Inserir variável ${variable.label}`"
         :title="`Arraste para o texto ou clique para inserir ${variable.label}`"
         @click="insertAt(variable.token)"
@@ -132,7 +173,7 @@ function onInput(event: Event) {
       class="field"
       :rows="rows"
       :maxlength="maxlength"
-      :disabled="disabled"
+      :disabled="disabled || simulating"
       :placeholder="placeholder"
       :value="modelValue"
       :aria-describedby="hint ? `${id}-hint` : undefined"
@@ -144,6 +185,16 @@ function onInput(event: Event) {
       @dragover.prevent
       @drop.prevent="onDrop"
     ></textarea>
+    <div
+      v-if="simulating"
+      :id="id ? `${id}-preview` : undefined"
+      class="message-editor-preview"
+      role="status"
+      aria-live="polite"
+    >
+      <span>Pré-visualização com valores de exemplo</span>
+      <p>{{ simulatedText || 'A mensagem está vazia.' }}</p>
+    </div>
     <p v-if="hint" :id="`${id}-hint`" class="help-text message-editor-hint">{{ hint }}</p>
   </div>
 </template>

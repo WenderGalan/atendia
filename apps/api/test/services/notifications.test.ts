@@ -16,8 +16,10 @@ import {
   handoffNotification,
   knowledgeAnalysisFailedNotification,
   knowledgeSuggestionsNotification,
+  notificationEnabled,
   pushConfigured,
   pushPublicKey,
+  teamNotificationEnabled,
 } from '../../src/services/notifications.js';
 
 describe('notificações push', () => {
@@ -37,6 +39,32 @@ describe('notificações push', () => {
     const named = handoffNotification('556799999999@c.us', 'Cliente pediu ajuda', 'Rafael Souza');
     expect(named.body).toContain('Rafael Souza');
     expect(named.body).not.toContain('556799999999');
+  });
+
+  it('mantém as notificações da equipe ligadas por padrão e respeita cada desativação', () => {
+    expect(notificationEnabled(undefined)).toBe(true);
+    expect(notificationEnabled(false)).toBe(false);
+    expect(teamNotificationEnabled(undefined, 'handoff')).toBe(true);
+    expect(teamNotificationEnabled({}, 'order')).toBe(true);
+    expect(teamNotificationEnabled({ handoffNotifyEnabled: false }, 'handoff')).toBe(false);
+    expect(teamNotificationEnabled({ handoffNotifyEnabled: false }, 'order')).toBe(true);
+    expect(teamNotificationEnabled({ orderNotifyEnabled: false }, 'order')).toBe(false);
+    expect(teamNotificationEnabled({ orderScheduledNotifyEnabled: false }, 'order-scheduled')).toBe(
+      false,
+    );
+    expect(teamNotificationEnabled({ orderScheduledNotifyEnabled: false }, 'order')).toBe(true);
+    expect(
+      teamNotificationEnabled({ knowledgeCompletedNotifyEnabled: false }, 'knowledge-completed'),
+    ).toBe(false);
+    expect(
+      teamNotificationEnabled({ knowledgeCompletedNotifyEnabled: false }, 'knowledge-failed'),
+    ).toBe(true);
+    expect(
+      teamNotificationEnabled({ knowledgeFailedNotifyEnabled: false }, 'knowledge-failed'),
+    ).toBe(false);
+    expect(
+      teamNotificationEnabled({ knowledgeFailedNotifyEnabled: false }, 'knowledge-completed'),
+    ).toBe(true);
   });
 
   it('monta a notificação de tópicos com link para a revisão', () => {

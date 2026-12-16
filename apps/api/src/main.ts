@@ -7,11 +7,16 @@ import { config } from './config.js';
 import { Conversation, Order, migrateLegacyCommands } from './db/models.js';
 import { migrateCategories, migrateTopicCategories } from './services/categories.js';
 import { migrateAdditionalInstructionsTopics } from './services/additionalInstructionsTopic.js';
-import { startJobs, stopJobs } from './services/engine.js';
+import { emit, startJobs, stopJobs } from './services/engine.js';
 import {
   startKnowledgeAnalysisWorker,
   stopKnowledgeAnalysisWorker,
 } from './services/knowledgeAnalysis.js';
+import { startWaitingAlerts, stopWaitingAlerts } from './services/waitingAlerts.js';
+import {
+  startOrderScheduledAlerts,
+  stopOrderScheduledAlerts,
+} from './services/orderScheduleAlerts.js';
 
 const app = await buildApp();
 await mongoose.connect(config.MONGO_URL);
@@ -28,6 +33,8 @@ await migrateTopicCategories();
 await migrateCategories();
 await migrateAdditionalInstructionsTopics();
 startJobs();
+startWaitingAlerts(emit, (error, context) => app.log.warn({ err: error }, context));
+startOrderScheduledAlerts(emit, (error, context) => app.log.warn({ err: error }, context));
 startKnowledgeAnalysisWorker(app.log);
 if (process.env.NODE_ENV === 'production') {
   const root = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -38,6 +45,8 @@ await app.listen({ host: config.API_HOST, port: config.API_PORT });
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, async () => {
     stopJobs();
+    stopWaitingAlerts();
+    stopOrderScheduledAlerts();
     stopKnowledgeAnalysisWorker();
     await app.close();
     await mongoose.disconnect();

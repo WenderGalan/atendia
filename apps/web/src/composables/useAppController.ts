@@ -52,6 +52,7 @@ export function useAppController() {
     timestamp?: number;
     type?: string;
     hasMedia?: boolean;
+    media?: { mimetype?: string };
   };
 
   type KnowledgeEvidence = {
@@ -298,7 +299,8 @@ export function useAppController() {
     menuOpen = ref(false),
     qrLoading = ref(false),
     qrMessage = ref(''),
-    online = ref(navigator.onLine);
+    online = ref(navigator.onLine),
+    resolvingMessageId = ref('');
 
   const topicAnswer = computed({
     get: () => String(topicForm.value?.answer || ''),
@@ -401,7 +403,12 @@ export function useAppController() {
     return 'ok' as const;
   }
 
-  let pendingChatId = '';
+  type NotificationTarget = {
+    chatId: string;
+    knowledgeRunId: string;
+    page: Page | null;
+  };
+  let pendingTarget: NotificationTarget | null = null;
 
   type StateAction = 'takeover' | 'close';
 
@@ -463,7 +470,6 @@ export function useAppController() {
 
   let conversationPollTimer: ReturnType<typeof setInterval> | undefined;
   let conversationRunRequest = 0;
-  let pendingKnowledgeRunId = '';
 
   const validConversationPeriod = computed(() => {
     const from = conversationFrom.value;
@@ -811,24 +817,21 @@ export function useAppController() {
   async function openNotification(item: any) {
     await markNotificationRead(item);
     notificationsOpen.value = false;
-    if (item?.kind === 'order' && item?.chatId === '__simulation__') {
-      setPage('orders');
+    const target = parseNotificationTarget(item?.link);
+    if (item?.kind === 'knowledge' && !target.knowledgeRunId) {
+      setPage('knowledge');
+      await openConversationModal();
       return;
     }
-    if (item?.kind === 'delivery') {
-      setPage('deliveries');
-      return;
+    if (!hasNotificationTarget(target)) {
+      if (item?.kind === 'delivery') target.page = 'deliveries';
+      else if (item?.kind === 'order-scheduled') target.page = 'orders';
+      else if (item?.kind === 'order' && item?.chatId === '__simulation__') target.page = 'orders';
+      else if (item?.kind === 'test') target.page = 'inbox';
+      else if (item?.kind === 'knowledge') target.page = 'knowledge';
+      else if (item?.chatId) target.chatId = String(item.chatId);
     }
-    if (item?.kind === 'knowledge') {
-      const runId = knowledgeRunIdFromLink(item.link);
-      if (runId) await openConversationRun(runId);
-      else {
-        setPage('knowledge');
-        await openConversationModal();
-      }
-      return;
-    }
-    if (item?.chatId) await openChatById(item.chatId);
+    await openNotificationTarget(target);
   }
 
   async function enableNotifications() {
@@ -941,59 +944,69 @@ export function useAppController() {
     await selectChat(chat);
   }
 
-  async function flushPendingChat() {
-    if (!pendingChatId || !me.value) return;
-    const chatId = pendingChatId;
-    pendingChatId = '';
-    await openChatById(chatId);
+  function parseNotificationTarget(value: string | null | undefined): NotificationTarget {
+    const target: NotificationTarget = { chatId: '', knowledgeRunId: '', page: null };
+    if (!value) return target;
+    try {
+      const url = new URL(String(value), window.location.origin);
+      if (url.origin !== window.location.origin) return target;
+      target.chatId = url.searchParams.get('chat') || '';
+      target.knowledgeRunId = url.searchParams.get('knowledge') || '';
+      const hash = url.hash.replace(/^#/, '');
+      if (isPage(hash)) target.page = hash;
+    } catch {
+      // Link inválido: nenhum destino.
+    }
+    return target;
   }
 
-  function consumeChatFromUrl() {
-    const url = new URL(window.location.href);
-    const chatId = url.searchParams.get('chat');
-    if (!chatId) return '';
-    url.searchParams.delete('chat');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-    return chatId;
+  function hasNotificationTarget(target: NotificationTarget) {
+    return !!target.chatId || !!target.knowledgeRunId || !!target.page;
   }
 
-  function consumeKnowledgeFromUrl() {
-    const url = new URL(window.location.href);
-    const runId = url.searchParams.get('knowledge');
-    if (!runId) return '';
-    url.searchParams.delete('knowledge');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-    return runId;
+  async function openNotificationTarget(target: NotificationTarget) {
+    if (target.chatId) {
+      await openChatById(target.chatId);
+      return;
+    }
+    if (target.knowledgeRunId) {
+      await openConversationRun(target.knowledgeRunId);
+      return;
+    }
+    if (target.page) {
+      setPage(target.page);
+      if (target.page === 'inbox')
+        void loadChats().catch((e) => (error.value = (e as Error).message));
+    }
   }
 
-  async function flushPendingKnowledgeRun() {
-    if (!pendingKnowledgeRunId || !me.value) return;
-    const runId = pendingKnowledgeRunId;
-    pendingKnowledgeRunId = '';
-    await openConversationRun(runId);
+  function consumeNotificationTargetFromUrl() {
+    const target = parseNotificationTarget(window.location.href);
+    if (target.chatId || target.knowledgeRunId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('chat');
+      url.searchParams.delete('knowledge');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    return target;
+  }
+
+  async function flushPendingTarget() {
+    if (!pendingTarget || !me.value) return;
+    const target = pendingTarget;
+    pendingTarget = null;
+    await openNotificationTarget(target);
   }
 
   function onServiceWorkerMessage(event: MessageEvent) {
-    if (event.data?.type !== 'open-chat') return;
-    let knowledgeRunId = '';
-    if (event.data.url) {
-      try {
-        knowledgeRunId =
-          new URL(String(event.data.url), window.location.origin).searchParams.get('knowledge') ||
-          '';
-      } catch {
-        knowledgeRunId = '';
-      }
-    }
-    if (knowledgeRunId) {
-      if (me.value) void openConversationRun(knowledgeRunId);
-      else pendingKnowledgeRunId = knowledgeRunId;
-      return;
-    }
-    if (!event.data.chatId) return;
-    const chatId = String(event.data.chatId);
-    if (me.value) void openChatById(chatId);
-    else pendingChatId = chatId;
+    const data = event.data || {};
+    if (data.type !== 'open-notification' && data.type !== 'open-chat') return;
+    const target = parseNotificationTarget(data.url);
+    if (!hasNotificationTarget(target) && data.chatId) target.chatId = String(data.chatId);
+    if (!hasNotificationTarget(target)) return;
+    if (me.value) void openNotificationTarget(target);
+    else pendingTarget = target;
+    event.ports?.[0]?.postMessage({ ok: true });
   }
 
   function setPage(value: Page, updateUrl = true) {
@@ -1344,7 +1357,12 @@ export function useAppController() {
 
   async function confirmOrder(
     order: Order,
-    input: { notify: boolean; orderValueCents: number; paymentConfirmed: boolean },
+    input: {
+      notify: boolean;
+      orderValueCents: number;
+      paymentConfirmed: boolean;
+      waiveDeliveryFee: boolean;
+    },
   ) {
     if (orderSavingId.value) return false;
     orderSavingId.value = order._id;
@@ -1432,7 +1450,9 @@ export function useAppController() {
 
   async function confirmPayment(order: Order) {
     const deliveryFee =
-      order.fulfillment === 'DELIVERY' ? order.deliveryFeeCents || order.quote?.feeCents || 0 : 0;
+      order.fulfillment === 'DELIVERY' && !order.deliveryFeeWaived
+        ? order.deliveryFeeCents || order.quote?.feeCents || 0
+        : 0;
     const total = (order.orderValueCents || 0) + deliveryFee;
     if (total <= 0) {
       showToast('error', 'Informe o valor do pedido antes de marcar o pagamento.');
@@ -1605,8 +1625,7 @@ export function useAppController() {
       await load();
       connectWs();
       startStatusTimer();
-      await flushPendingChat();
-      await flushPendingKnowledgeRun();
+      await flushPendingTarget();
     });
   }
 
@@ -1630,7 +1649,7 @@ export function useAppController() {
       conversationTo.value = localTodayDateOnly();
       conversationPeriodPreset.value = '30';
       selectedSuggestion.value = null;
-      pendingKnowledgeRunId = '';
+      pendingTarget = null;
       ws?.close();
       clearQr();
       if (statusTimer) clearInterval(statusTimer);
@@ -1949,11 +1968,54 @@ export function useAppController() {
     });
   }
 
-  function fromMessage(m: Msg) {
+  function isMediaMessage(m: Msg) {
+    const type = String(m.type || '').toLowerCase();
+    const mime = String(m.media?.mimetype || '').toLowerCase();
+    return (
+      type === 'image' ||
+      type === 'audio' ||
+      type === 'ptt' ||
+      mime.startsWith('image/') ||
+      mime.startsWith('audio/')
+    );
+  }
+
+  async function fromMessage(m: Msg) {
+    const chatId = selected.value?.chatId;
+    let question = m.body || '';
+    let mediaKind = '';
+    if (isMediaMessage(m)) {
+      if (!chatId || !m.id || resolvingMessageId.value) {
+        if (!resolvingMessageId.value)
+          showToast('error', 'Não foi possível identificar a mídia desta mensagem.');
+        return;
+      }
+      resolvingMessageId.value = m.id;
+      try {
+        const result = await api(`/conversations/${encodeURIComponent(chatId)}/message-content`, {
+          method: 'POST',
+          body: JSON.stringify({ messageId: m.id }),
+        });
+        question = String(result.text || '');
+        mediaKind = String(result.kind || '');
+      } catch (e) {
+        showToast('error', (e as Error).message);
+        return;
+      } finally {
+        if (resolvingMessageId.value === m.id) resolvingMessageId.value = '';
+      }
+    }
     setPage('knowledge');
-    draftQuestion.value = m.body || '';
+    draftQuestion.value = question.slice(0, 4000);
     draftNotes.value = '';
-    openDraftModal(false);
+    if (mediaKind === 'image')
+      showToast('success', 'Imagem descrita pela IA. Revise a pergunta antes de gerar o rascunho.');
+    else if (mediaKind === 'audio')
+      showToast(
+        'success',
+        'Áudio transcrito pela IA. Revise a pergunta antes de gerar o rascunho.',
+      );
+    await openDraftModal(false);
   }
 
   async function loadSession() {
@@ -2190,6 +2252,26 @@ export function useAppController() {
       showToast('error', 'Habilite entrega ou retirada para receber pedidos.');
       return;
     }
+    const waitingAlertMinutes = Number(settings.value.waitingAlertMinutes);
+    const invalidWaitingAlertMinutes =
+      !Number.isInteger(waitingAlertMinutes) ||
+      waitingAlertMinutes < 1 ||
+      waitingAlertMinutes > 1440;
+    if (settings.value.waitingAlertEnabled && invalidWaitingAlertMinutes) {
+      showToast('error', 'Informe um tempo de espera entre 1 e 1440 minutos.');
+      return;
+    }
+    if (invalidWaitingAlertMinutes) settings.value.waitingAlertMinutes = 15;
+    const orderScheduledNotifyMinutes = Number(settings.value.orderScheduledNotifyMinutes);
+    const invalidOrderScheduledNotifyMinutes =
+      !Number.isInteger(orderScheduledNotifyMinutes) ||
+      orderScheduledNotifyMinutes < 1 ||
+      orderScheduledNotifyMinutes > 1440;
+    if (settings.value.orderScheduledNotifyEnabled && invalidOrderScheduledNotifyMinutes) {
+      showToast('error', 'Informe quantos minutos antes do pedido avisar (de 1 a 1440).');
+      return;
+    }
+    if (invalidOrderScheduledNotifyMinutes) settings.value.orderScheduledNotifyMinutes = 60;
     await act(async () => {
       await api('/settings', { method: 'PUT', body: JSON.stringify(settings.value) });
       showToast('success', 'Configurações salvas');
@@ -2576,15 +2658,6 @@ export function useAppController() {
     }
   }
 
-  function knowledgeRunIdFromLink(link?: string) {
-    if (!link) return '';
-    try {
-      return new URL(link, window.location.origin).searchParams.get('knowledge') || '';
-    } catch {
-      return '';
-    }
-  }
-
   function stopConversationPolling() {
     if (conversationPollTimer) clearInterval(conversationPollTimer);
     conversationPollTimer = undefined;
@@ -2913,8 +2986,7 @@ export function useAppController() {
   };
 
   onMounted(async () => {
-    pendingChatId = consumeChatFromUrl();
-    pendingKnowledgeRunId = consumeKnowledgeFromUrl();
+    pendingTarget = consumeNotificationTargetFromUrl();
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
     themeMedia.addEventListener('change', onSystemThemeChange);
@@ -2938,8 +3010,7 @@ export function useAppController() {
     await load();
     connectWs();
     startStatusTimer();
-    await flushPendingChat();
-    await flushPendingKnowledgeRun();
+    await flushPendingTarget();
   });
 
   onUnmounted(() => {
@@ -3085,6 +3156,7 @@ export function useAppController() {
     handoffCount,
     draftQuestion,
     draftNotes,
+    resolvingMessageId,
     draftModalOpen,
     draftQuestionInput,
     topicTitleInput,

@@ -62,7 +62,7 @@ const {
               class="field"
               rows="3"
               v-model="draftQuestion"
-              maxlength="500"
+              maxlength="4000"
               placeholder="Ex.: quais são os horários de atendimento?"
             ></textarea>
             <button

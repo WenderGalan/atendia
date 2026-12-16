@@ -117,7 +117,8 @@ const hasTotals = computed(
   () =>
     !!props.order.totalCents ||
     !!props.order.orderValueCents ||
-    (props.order.fulfillment === 'DELIVERY' && !!props.order.deliveryFeeCents),
+    (props.order.fulfillment === 'DELIVERY' &&
+      (!!props.order.deliveryFeeCents || !!props.order.deliveryFeeWaived)),
 );
 </script>
 
@@ -333,7 +334,9 @@ const hasTotals = computed(
           </span>
           <span v-if="order.fulfillment === 'DELIVERY'">
             Entrega:
-            <strong>{{ money(order.deliveryFeeCents || 0) }}</strong>
+            <strong>
+              {{ order.deliveryFeeWaived ? 'Isenta' : money(order.deliveryFeeCents || 0) }}
+            </strong>
           </span>
           <span>
             Total:

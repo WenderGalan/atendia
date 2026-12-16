@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Bell, CheckCircle2, LoaderCircle, X } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
+import { renderOrderConfirmedMessage } from '@/utils/orderMessage';
 import type { Order } from '@/types/orders';
 
 const props = defineProps<{ order: Order; loading: boolean }>();
@@ -9,7 +10,12 @@ const emit = defineEmits<{
   (event: 'close'): void;
   (
     event: 'confirm',
-    payload: { notify: boolean; orderValueCents: number; paymentConfirmed: boolean },
+    payload: {
+      notify: boolean;
+      orderValueCents: number;
+      paymentConfirmed: boolean;
+      waiveDeliveryFee: boolean;
+    },
   ): void;
 }>();
 
@@ -22,6 +28,7 @@ const orderNumber = computed(() =>
 );
 const orderValue = ref((props.order.orderValueCents || 0) / 100);
 const paymentConfirmed = ref(!!props.order.paymentConfirmedAt);
+const waiveDeliveryFee = ref(!!props.order.deliveryFeeWaived);
 const notify = ref(!simulation.value && !!message.value && orderNoticeDefault.value);
 const canNotify = computed(() => !simulation.value && !!message.value);
 const deliveryFee = computed(() =>
@@ -32,7 +39,18 @@ const deliveryFee = computed(() =>
 const safeOrderValue = computed(() =>
   Number.isFinite(Number(orderValue.value)) ? Number(orderValue.value) : 0,
 );
-const totalCents = computed(() => Math.round(safeOrderValue.value * 100) + deliveryFee.value);
+const chargedDeliveryFee = computed(() => (waiveDeliveryFee.value ? 0 : deliveryFee.value));
+const totalCents = computed(
+  () => Math.round(safeOrderValue.value * 100) + chargedDeliveryFee.value,
+);
+const previewMessage = computed(() =>
+  renderOrderConfirmedMessage(
+    message.value,
+    Math.max(0, Math.round(safeOrderValue.value * 100)),
+    deliveryFee.value,
+    { deliveryFeeWaived: waiveDeliveryFee.value },
+  ),
+);
 const paymentBlocked = computed(() => paymentConfirmed.value && totalCents.value <= 0);
 const money = (cents: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
@@ -48,6 +66,7 @@ function submit() {
     notify: canNotify.value && notify.value,
     orderValueCents: Math.max(0, Math.round(safeOrderValue.value * 100)),
     paymentConfirmed: paymentConfirmed.value,
+    waiveDeliveryFee: waiveDeliveryFee.value && props.order.fulfillment === 'DELIVERY',
   });
 }
 
@@ -109,12 +128,29 @@ function close() {
           </div>
           <div class="order-payment-line">
             <span>Entrega</span>
-            <strong>{{ order.fulfillment === 'DELIVERY' ? money(deliveryFee) : '—' }}</strong>
+            <strong>
+              {{
+                order.fulfillment === 'DELIVERY'
+                  ? waiveDeliveryFee
+                    ? 'Gratuita (isenta)'
+                    : money(deliveryFee)
+                  : '—'
+              }}
+            </strong>
           </div>
           <div class="order-payment-total">
             <span>Total</span>
             <strong>{{ money(totalCents) }}</strong>
           </div>
+          <label v-if="order.fulfillment === 'DELIVERY'" class="order-payment-waive">
+            <input type="checkbox" v-model="waiveDeliveryFee" :disabled="loading" />
+            <span>
+              <b>Isentar entrega</b>
+              <small>
+                O cliente não paga a entrega. O total considera apenas o valor do pedido.
+              </small>
+            </span>
+          </label>
         </div>
         <label v-if="!simulation" class="order-payment-check">
           <input type="checkbox" v-model="paymentConfirmed" :disabled="loading" />
@@ -147,7 +183,7 @@ function close() {
           </label>
           <div v-if="notify && message" class="conversation-state-preview notice-preview">
             <span>Mensagem que será enviada</span>
-            <p>{{ message }}</p>
+            <p>{{ previewMessage }}</p>
           </div>
           <p v-else-if="!canNotify" class="help-text">
             Nenhuma mensagem de confirmação configurada. O cliente não será avisado.

@@ -120,6 +120,7 @@ export function deliveryNotices(
         chatId,
         tag: `delivery-${context.externalId || chatId}-${status}`,
         url,
+        link: url,
       }
     : null;
   if (!customerMessage && !team) return null;

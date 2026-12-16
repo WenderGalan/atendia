@@ -93,7 +93,7 @@ export async function uberWebhook(req: FastifyRequest, reply: FastifyReply) {
               trackingUrl: result.trackingUrl,
             },
             order.chatId,
-            `/?chat=${encodeURIComponent(order.chatId)}#inbox`,
+            '/#deliveries',
           ),
           req.log,
         );

@@ -12,7 +12,11 @@ import {
   userSettings,
 } from '../db/models.js';
 import { emit } from './engine.js';
-import { createNotification, sendNotificationToUser } from './notifications.js';
+import {
+  createNotification,
+  sendNotificationToUser,
+  teamNotificationEnabled,
+} from './notifications.js';
 import { withAutomaticFooter } from '../utils/automaticFooter.js';
 import { isAttendantAvailable } from './attendantSchedule.js';
 import {
@@ -231,11 +235,13 @@ async function completeAiReply(
         'Pedido de simulação aguardando confirmação',
       );
       if (order) {
-        const push = simulationOrderNotification(order);
-        const notification = await createNotification(userId, push, 'order');
-        emit(userId, 'notification.created', notification);
+        if (teamNotificationEnabled(settings, 'order')) {
+          const push = simulationOrderNotification(order);
+          const notification = await createNotification(userId, push, 'order');
+          emit(userId, 'notification.created', notification);
+          void sendNotificationToUser(userId, push).catch(() => {});
+        }
         emit(userId, 'order.created', order);
-        void sendNotificationToUser(userId, push).catch(() => {});
       }
     }
     await simulation.save();

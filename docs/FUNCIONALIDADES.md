@@ -23,12 +23,14 @@ Indicadores de atendimento (atividade, IA e humano), pedidos (recebidos, conclu�
 - Lista privada do WhatsApp com busca, foto do contato e filtros Todas, IA, Solicitou e Humano.
 - Histórico carregado sob demanda direto do WAHA, sem cópia integral no banco.
 - Envio manual de mensagens, aviso do pedido em andamento e ações de **Assumir** e **Encerrar**.
+- As ações **Criar tópico** e **Sugerir resposta** descrevem imagens e transcrevem áudios com a IA. O conteúdo é reaproveitado no cache da conversa e fica disponível para revisão antes de gerar o rascunho.
 - Atualização em tempo real por WebSocket e estado do atendimento (IA, aguardando atendente ou humano).
 
 ### Pedidos
 
 - A IA coleta itens, entrega ou retirada, endereço e horário, apresenta um resumo e só registra o pedido depois da confirmação do cliente.
 - O pedido chega à fila aguardando revisão; o atendente pode editar, confirmar (com aviso opcional ao cliente), cancelar ou finalizar.
+- Na confirmação, o atendente pode isentar a entrega: o cliente passa a pagar somente o valor do pedido. Na mensagem de confirmação, a variável `{{entrega}}` exibe o valor ou apenas “gratuito” quando a entrega é isenta.
 - Busca por número, cliente, telefone, item ou endereço, filtros por estado e cards com pagamento, cotação e entrega.
 - Valor, pagamento confirmado e total do pedido; depois do pagamento, o atendente solicita a entrega.
 - A IA consulta o pedido mais recente da conversa e informa o andamento (aguardando confirmação, confirmado, finalizado ou cancelado) com os detalhes registrados.
@@ -46,6 +48,7 @@ Indicadores de atendimento (atividade, IA e humano), pedidos (recebidos, conclu�
 - Tópicos com título, perguntas alternativas, palavras-chave, resposta e categorias.
 - Categorias múltiplas por tópico, com criação direta no seletor e nove categorias iniciais por conta.
 - **Criar rascunho com IA** a partir da pergunta do cliente e das informações verificadas.
+- O rascunho também pode partir de uma imagem ou áudio enviados na conversa, usando a descrição ou transcrição gerada pela IA como pergunta do cliente.
 - **Sugerir pelas conversas**: análise de um período (7, 30, 90 dias, personalizado ou tudo), em segundo plano, com revisão individual antes de salvar.
 
 ### Configurações
@@ -55,10 +58,13 @@ Seções na própria árvore de navegação:
 - **Conexão**: sessão do WhatsApp por QR Code ou código no celular, com status e desconexão.
 - **Automação**: respostas automáticas, regras de envio manual e rodapé opcional.
 - **Pedidos**: captura de pedidos, modalidades aceitas e mensagens de registro, confirmação e cancelamento.
-- **Entrega**: credenciais da Uber Direct, endereço da loja, webhook e avisos de entrega.
+- **Entrega**: credenciais da Uber Direct, endereço da loja e webhook.
 - **Inteligência artificial**: modelo de texto, histórico e temperatura, com validação dos modelos configurados.
 - **Atendimento humano**: disponibilidade e agenda semanal do atendente.
+- **Notificações**: liga/desliga por tipo de aviso da equipe — encaminhamento para atendente, espera longa, novo pedido aguardando confirmação, pedido programado avisado minutos antes, análise de conversas concluída ou com falha — e, na entrega, canais e mensagens por evento.
 - **Aparência**: tema claro, escuro ou automático.
+
+Os campos de mensagem com variáveis têm o botão **Simular**, que exibe a mensagem com valores de exemplo (entregador, veículo, placa, resumo, total etc.) e bloqueia a edição enquanto a pré-visualização está aberta.
 
 ### Minha conta
 
@@ -67,10 +73,11 @@ Edição de nome, usuário e foto do perfil, além da troca de senha — que enc
 ## Atendimento e automação
 
 - O atendimento alterna entre **IA**, **aguardando atendente** e **humano**. A automação começa desligada em cada conta e pode ser ativada em Configurações.
-- A IA encaminha para uma pessoa quando falta informação confiável ou quando o cliente pede. Cada encaminhamento gera notificação persistida e push.
+- A IA encaminha para uma pessoa quando falta informação confiável ou quando o cliente pede. Cada encaminhamento gera notificação persistida e push, que pode ser desligada em **Configurações → Notificações**.
 - É possível assumir ou encerrar pelo painel ou por comandos enviados no WhatsApp em resposta a uma mensagem do cliente, com até dez comandos por ação (um por linha).
 - A presença “digitando” começa ao enfileirar o atendimento e para ao responder, cancelar ou encaminhar.
 - Avisos e encerramento por inatividade só são enviados com as respostas automáticas ativas.
+- Quando a espera por um atendente ou por resposta da equipe passa do tempo configurado, a equipe recebe uma notificação por espera. Uma resposta humana encerra a espera; novas mensagens do cliente não reiniciam a contagem. O aviso independe das respostas automáticas estarem ativas.
 - A agenda do atendente aceita até quatro intervalos por dia e virada da meia-noite, preenchida manualmente ou sugerida pela IA para revisão. Fora da agenda, novas conversas na automação recebem a mensagem de indisponibilidade.
 - Áudios são transcritos quando há modelo compatível; imagens JPG, PNG, WebP e GIF são descritas pelo modelo visual antes da resposta.
 - O rodapé automático é opcional, pode ser sugerido pela IA e não altera mensagens enviadas manualmente.
@@ -88,14 +95,18 @@ Edição de nome, usuário e foto do perfil, além da troca de senha — que enc
 
 A análise varre as conversas privadas com atividade no período escolhido (até 1.000 por execução, com aviso de truncamento), faz duas etapas de IA — extração de candidatos e consolidação — e enfileira o resultado para revisão. Execuções e até três trechos de evidência por tópico ficam disponíveis por 30 dias. Nenhum tópico é salvo sem confirmação.
 
+A conclusão e a falha da análise avisam a equipe na central e no push; os dois avisos podem ser desligados separadamente em **Configurações → Notificações**.
+
 ## Pedidos em detalhe
 
-- O rascunho guarda itens, entrega ou retirada, endereço e horário; o pedido nasce como **aguardando revisão** e gera notificação.
+- O rascunho guarda itens, entrega ou retirada, endereço e horário; o pedido nasce como **aguardando revisão** e gera notificação para a equipe, que pode ser desligada em **Configurações → Notificações**.
+- Pedidos com dia e horário marcados avisam a equipe minutos antes do horário (padrão de 60 minutos, configurável), uma vez por horário programado. O aviso vale para pedidos aguardando confirmação ou confirmados; cancelados, concluídos e de simulação não avisam.
 - Endereço, bairro, CEP, complemento e referência são opcionais no pedido base.
 - Com a cotação Uber configurada, a IA pede CEP e bairro uma única vez, assume a UF da loja (MS por padrão) e, se o cliente não souber, a equipe completa antes de cotar.
 - Quando o cliente não informa a cidade, a cidade da loja é assumida sem perguntar de novo; outra cidade é tratada como fora da área de entrega.
 - O último endereço de entrega é reaproveitado no próximo pedido.
 - Mensagens de registro, confirmação e cancelamento são configuráveis. No cancelamento, o atendente pode escolher um motivo rápido ou digitar outro, incluído na mensagem com `{{motivo}}`.
+- Na confirmação, a isenção da entrega zera a cobrança do frete no total; a variável `{{entrega}}` passa a exibir “gratuito” no lugar do valor.
 - Confirmar ou cancelar devolve a conversa para a IA. Pedidos confirmados podem ser finalizados; confirmados, finalizados ou cancelados podem ser excluídos, mas os que aguardam revisão não.
 - As notificações usam o nome do contato quando o WhatsApp o informa; sem nome, mostram o número.
 
@@ -104,13 +115,13 @@ A análise varre as conversas privadas com atividade no período escolhido (até
 - A cotação retorna valor, ETA e validade e exige o endereço da loja com CEP.
 - O atendente define o valor do pedido, confirma o pagamento e solicita a entrega; o status é acompanhado até a conclusão.
 - A entrega avulsa não depende de pedido: aceita até 20 kg por volume, exige descrição e pagamento confirmado e recusa itens proibidos.
-- As notificações de entrega podem ser ligadas ou desligadas por evento e por canal: **Notificar equipe (app)** e **Avisar cliente (WhatsApp)**.
+- Em **Configurações → Notificações**, os avisos de entrega podem ser ligados ou desligados por evento e por canal: **Notificar equipe (app)** e **Avisar cliente (WhatsApp)**.
 - Para homologação com credenciais de teste, a configuração oferece o modo **Robo Courier**, que faz a Uber simular o entregador.
 
 ## Notificações e PWA
 
-- A central de notificações fica no drawer lateral e reúne encaminhamentos, pedidos, entregas, sugestões de conhecimento e avisos de teste.
-- O clique em uma notificação push abre a central e, quando aplicável, a conversa pelo deep link `?chat=<chatId>`.
+- A central de notificações fica no drawer lateral e reúne encaminhamentos, esperas longas, pedidos, entregas, sugestões de conhecimento e avisos de teste.
+- O clique em uma notificação push ou na central abre o destino dela: a conversa pelo deep link `?chat=<chatId>`, Pedidos, Entregas, a execução do Conhecimento por `?knowledge=<runId>` ou a inbox para avisos de teste. Com o app aberto, a tela é atualizada sem recarregar; sem janela aberta, a URL de destino é carregada.
 - O painel instala como PWA (manifesto, ícones 192/512 e service worker). O cache cobre apenas a interface; `/api` e `/ws` nunca são armazenados.
 - Push exige HTTPS (ou localhost) e, no iPhone, iOS 16.4 ou superior com o app aberto pela Tela de Início.
 - O par de chaves VAPID é configurado no `.env`; trocá-lo invalida as inscrições existentes e exige reativar as notificações em cada dispositivo.

@@ -5,7 +5,7 @@
 // MANUTENÇÃO: sempre que uma rota, campo ou formato consumido pelo painel mudar
 // (useAppController.ts, HomePage.vue, ResultsPage.vue e componentes), atualize o handler correspondente aqui.
 
-import { renderOrderCanceledMessage } from '../utils/orderMessage';
+import { renderOrderCanceledMessage, renderOrderConfirmedMessage } from '../utils/orderMessage';
 import { formatOrderItem } from '../utils/orderItems';
 import { formatOrderScheduledFor } from '../utils/orderSchedule';
 import {
@@ -908,12 +908,27 @@ const routes: Route[] = [
       const messages = state.messages.get(chat.chatId) || [];
       const target = messages.find((message) => message.id === body.messageId);
       if (!target) return fail('Mensagem não encontrada.', 404);
-      const reply = cannedReply(target.body || '');
+      const reply = cannedReply(target.mediaText || target.body || '');
       return {
         text:
           reply.action === 'handoff'
             ? withFooter(state.settings.handoffMessage, footer())
             : withFooter(reply.message, footer()),
+      };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/conversations\/([^/]+)\/message-content$/,
+    handler: ({ params, body }) => {
+      const chat = chatById(params[0]);
+      if (!chat) return fail('Conversa não encontrada.', 404);
+      const messages = state.messages.get(chat.chatId) || [];
+      const target = messages.find((message) => message.id === body.messageId);
+      if (!target) return fail('Mensagem não encontrada.', 404);
+      return {
+        kind: target.type === 'image' || target.type === 'audio' ? target.type : 'text',
+        text: target.mediaText || target.body,
       };
     },
   },
@@ -1015,7 +1030,11 @@ const routes: Route[] = [
       order.status = 'CONFIRMED';
       order.confirmedAt = nowIso();
       order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
-      order.deliveryFeeCents = order.fulfillment === 'DELIVERY' ? order.quote?.feeCents || 0 : 0;
+      order.deliveryFeeWaived = !!body.waiveDeliveryFee && order.fulfillment === 'DELIVERY';
+      order.deliveryFeeCents =
+        order.fulfillment === 'DELIVERY' && !order.deliveryFeeWaived
+          ? order.quote?.feeCents || 0
+          : 0;
       order.totalCents = order.orderValueCents + order.deliveryFeeCents;
       if (body.paymentConfirmed && order.totalCents <= 0)
         return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
@@ -1023,7 +1042,12 @@ const routes: Route[] = [
       const notify = body.notify !== false;
       if (notify) {
         const chat = chatById(order.chatId);
-        const text = state.settings.orderConfirmedMessage.trim();
+        const text = renderOrderConfirmedMessage(
+          state.settings.orderConfirmedMessage,
+          order.orderValueCents,
+          order.deliveryFeeCents,
+          { deliveryFeeWaived: order.deliveryFeeWaived },
+        );
         if (chat && text) {
           const history = state.messages.get(chat.chatId) || [];
           state.messages.set(chat.chatId, [
@@ -1257,7 +1281,10 @@ const routes: Route[] = [
       if (!order || order.status !== 'CONFIRMED')
         return fail('Pedido não encontrado ou ainda não confirmado', 409);
       order.orderValueCents = Math.max(0, Number(body.orderValueCents) || 0);
-      order.deliveryFeeCents = order.fulfillment === 'DELIVERY' ? order.quote?.feeCents || 0 : 0;
+      order.deliveryFeeCents =
+        order.fulfillment === 'DELIVERY' && !order.deliveryFeeWaived
+          ? order.quote?.feeCents || 0
+          : 0;
       order.totalCents = order.orderValueCents + order.deliveryFeeCents;
       if (order.totalCents <= 0)
         return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
@@ -1691,6 +1718,7 @@ const latencyFor = (path: string, method: string) => {
     path === '/knowledge/improve-answer' ||
     path === '/knowledge/suggest-from-conversations' ||
     path.endsWith('/suggest-reply') ||
+    path.endsWith('/message-content') ||
     (path === '/simulation' && method === 'POST') ||
     path === '/simulation/retry'
   )

@@ -230,11 +230,145 @@ export function formatScheduledFor(value?: Date | string | null, timeZone?: stri
   return `${day} às ${time}`;
 }
 
+function localDateParts(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return {
+    year: value('year'),
+    month: value('month'),
+    day: value('day'),
+    hour: value('hour') % 24,
+    minute: value('minute'),
+  };
+}
+
+function localDateTimeToDate(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+) {
+  const target = Date.UTC(year, month - 1, day, hour, minute);
+  let instant = target;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const parts = localDateParts(new Date(instant), timeZone);
+    const current = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const difference = target - current;
+    if (!difference) break;
+    instant += difference;
+  }
+  return new Date(instant);
+}
+
+/**
+ * Lê a hora dita pelo cliente no próprio texto do agendamento. Serve para
+ * conferir o horário normalizado devolvido pela IA, que pode usar outro fuso.
+ */
+export function parseScheduleClock(scheduleText: string) {
+  const text = normalizedText(scheduleText).replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  if (/\bmeio[\s-]dia\b/.test(text)) return { hour: 12, minute: 0 };
+  if (/\bmeia[\s-]noite\b/.test(text)) return { hour: 0, minute: 0 };
+  let hour: number | null = null;
+  let minute = 0;
+  const timeMatch = text.match(/\b(\d{1,2})\s*(?::\s*(\d{2})|h\s*(\d{2})?|horas?\b)/);
+  if (timeMatch) {
+    hour = Number(timeMatch[1]);
+    minute = Number(timeMatch[2] ?? timeMatch[3] ?? 0);
+  } else {
+    const hourMatch =
+      text.match(/\b(?:as|a)\s+(\d{1,2})\b/) ??
+      text.match(/\b(\d{1,2})\s+(?:da|de)\s+(?:manha|tarde|noite)\b/);
+    if (hourMatch) hour = Number(hourMatch[1]);
+  }
+  if (hour === null || !Number.isFinite(hour) || hour > 23 || minute > 59) return null;
+  if (hour < 12 && /\b(?:da|de|a|as)\s+(?:tarde|noite)\b/.test(text)) hour += 12;
+  return { hour, minute };
+}
+
+/**
+ * Corrige o horário normalizado quando ele não bate com a hora escrita pelo
+ * cliente. O dia local é preservado e o fuso usado é o da conta.
+ */
+export function alignScheduledFor(
+  scheduleText: string,
+  scheduledFor: Date | string | null | undefined,
+  timeZone?: string,
+) {
+  if (!scheduledFor) return undefined;
+  const date = scheduledFor instanceof Date ? scheduledFor : new Date(scheduledFor);
+  if (Number.isNaN(date.getTime())) return date;
+  if (!timeZone) return date;
+  const clock = parseScheduleClock(scheduleText);
+  if (!clock) return date;
+  const parts = localDateParts(date, timeZone);
+  if (parts.hour === clock.hour && parts.minute === clock.minute) return date;
+  return localDateTimeToDate(
+    parts.year,
+    parts.month,
+    parts.day,
+    clock.hour,
+    clock.minute,
+    timeZone,
+  );
+}
+
 function normalizedText(value: string) {
   return String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+const daySchedulePattern =
+  /\b(hoje|amanha|depois de amanha|segunda(?:-feira)?|terca(?:-feira)?|quarta(?:-feira)?|quinta(?:-feira)?|sexta(?:-feira)?|sabado|domingo|dia \d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|fim de semana|semana que vem|proxima semana|daqui a \d+|em \d+ (?:hora|horas|minuto|minutos|dia|dias))\b/;
+const timeSchedulePattern =
+  /\b\d{1,2}\s*(?::\d{2}|h(?:\d{1,2})?(?:s|rs)?\b|horas?\b)|\b(agora|o quanto antes|assim que possivel|imediatamente)\b/;
+const periodSchedulePattern = /\b(manha|tarde|noite|madrugada|meio[\s-]dia)\b/;
+
+/** Indica se a mensagem atual fala de quando receber ou retirar. */
+export function messageMentionsSchedule(question: string) {
+  const text = normalizedText(question).replace(/\s+/g, ' ').trim();
+  if (!text) return false;
+  const withoutGreeting = text.replace(/\b(boa tarde|boa noite|bom dia)\b/g, ' ');
+  return (
+    daySchedulePattern.test(text) ||
+    timeSchedulePattern.test(text) ||
+    periodSchedulePattern.test(withoutGreeting)
+  );
+}
+
+/**
+ * Extrai um agendamento explícito da mensagem atual. O foco são os pedidos
+ * imediatos ("agora", "o quanto antes"), que não podem ser confundidos com o
+ * horário guardado no rascunho.
+ */
+export function customerScheduleFromMessage(question: string): string | null {
+  const text = normalizedText(question).replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  if (/\bo quanto antes\b/.test(text)) return 'o quanto antes';
+  if (/\bassim que (?:possivel|der)\b/.test(text)) return 'assim que possível';
+  if (/\bimediatamente\b/.test(text)) return 'imediatamente';
+  if (
+    /\b(entrega|entregar|receber|retirada|retirar|pedido|enviar|manda|mandar|horario|quando)\b/.test(
+      text,
+    ) ||
+    /\b(quero|preciso|seria|fazer|pode ser)\b[^.!?]{0,20}\bagora\b/.test(text) ||
+    /^(?:agora|agora mesmo|para agora|pra agora)[.!]*$/.test(text)
+  ) {
+    if (/\bagora\b/.test(text)) return 'agora';
+  }
+  return null;
 }
 
 /**
@@ -270,6 +404,7 @@ export function mergeOrderDraft(
   current: OrderDraft | null,
   decision: OrderDecision,
   id: string,
+  options: { timeZone?: string } = {},
 ): OrderDraft {
   const draft = current ? cloneDraft(current) : emptyOrderDraft(id);
   const items = normalizeOrderItems(decision.items);
@@ -295,6 +430,12 @@ export function mergeOrderDraft(
       draft.scheduledFor = parseScheduledFor(decision.scheduledFor);
     draft.scheduleText = scheduleText;
   }
+  if (draft.scheduledFor)
+    draft.scheduledFor = alignScheduledFor(
+      draft.scheduleText,
+      draft.scheduledFor,
+      options.timeZone,
+    );
   const notes = decision.notes.trim();
   if (notes) draft.notes = notes;
   draft.updatedAt = new Date();
@@ -722,6 +863,17 @@ export function orderPayableCents(orderValueCents: number, deliveryFeeCents: num
   return Math.max(0, Number(orderValueCents) || 0) + Math.max(0, Number(deliveryFeeCents) || 0);
 }
 
+export function orderDeliveryFeeCents(order: {
+  fulfillment?: string | null;
+  deliveryFeeWaived?: boolean | null;
+  deliveryFeeCents?: number | null;
+  quote?: { feeCents?: number | null } | null;
+}) {
+  if (order.fulfillment !== 'DELIVERY' || order.deliveryFeeWaived) return 0;
+  const fee = order.quote?.feeCents ?? order.deliveryFeeCents ?? 0;
+  return Math.max(0, Number(fee) || 0);
+}
+
 export function formatDeliveryQuoteLine(quote: DeliveryQuote) {
   const fee = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -734,16 +886,21 @@ export function buildOrderConfirmedMessage(
   template: string,
   orderValueCents: number,
   deliveryFeeCents: number,
+  options: { deliveryFeeWaived?: boolean } = {},
 ) {
-  const total = Math.max(0, orderValueCents) + Math.max(0, deliveryFeeCents);
+  const waived = !!options.deliveryFeeWaived;
+  const chargedDelivery = waived ? 0 : Math.max(0, deliveryFeeCents);
+  const total = Math.max(0, orderValueCents) + chargedDelivery;
   const text = template.trim();
   const hasPlaceholder = /\{\{\s*(total|valor_pedido|entrega)\s*\}\}/i.test(text);
-  const rendered = text.replace(/\{\{\s*(total|valor_pedido|entrega)\s*\}\}/gi, (_, key: string) =>
-    key.toLowerCase() === 'total'
-      ? formatBRL(total)
-      : key.toLowerCase() === 'valor_pedido'
-        ? formatBRL(orderValueCents)
-        : formatBRL(deliveryFeeCents),
+  const rendered = text.replace(
+    /\{\{\s*(total|valor_pedido|entrega)\s*\}\}/gi,
+    (_, key: string) => {
+      const name = key.toLowerCase();
+      if (name === 'total') return formatBRL(total);
+      if (name === 'valor_pedido') return formatBRL(orderValueCents);
+      return waived ? 'gratuito' : formatBRL(chargedDelivery);
+    },
   );
   if (hasPlaceholder || total <= 0) return rendered;
   return `${rendered}${rendered ? '\n\n' : ''}Total: ${formatBRL(total)}`;

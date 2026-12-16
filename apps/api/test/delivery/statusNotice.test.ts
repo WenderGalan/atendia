@@ -36,6 +36,8 @@ describe('notificações de entrega', () => {
     );
     expect(notices?.customerMessage).toBeNull();
     expect(notices?.team?.body).toContain('João');
+    expect(notices?.team?.url).toBe('/#deliveries');
+    expect(notices?.team?.link).toBe('/#deliveries');
     const none = deliveryNotices(
       { deliveryNotifyPickup: false, deliveryCustomerNotifyPickup: false },
       'pickup',

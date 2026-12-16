@@ -58,7 +58,9 @@ import {
   createNotification,
   handoffNotification,
   sendNotificationToUser,
+  teamNotificationEnabled,
 } from './notifications.js';
+import { clearAttendantWait } from './waitingAlerts.js';
 let app: FastifyInstance;
 const typing = createTypingPresence(waha.setTyping, (error) =>
   app?.log.warn({ err: error }, 'WhatsApp typing presence could not be updated'),
@@ -301,6 +303,8 @@ export async function close(userId: string, chatId: string, reason = 'manual', s
         closeDueAt: null,
         clarificationCount: 0,
         pendingMessageIds: [],
+        attendantWaitingSince: null,
+        attendantAlertedAt: null,
       },
       $unset: { orderDraft: 1 },
       $inc: { conversationVersion: 1 },
@@ -409,6 +413,12 @@ export async function onWahaEvent(event: any) {
           $inc: { conversationVersion: 1 },
         },
       );
+    await clearAttendantWait(
+      userId,
+      chatId,
+      // O timestamp do WhatsApp tem precisão de segundos.
+      m.timestamp ? new Date(m.timestamp * 1000 + 999) : new Date(),
+    );
     const latest = await Conversation.findById(conversation._id);
     if (latest?.state === 'HUMAN' && settings.automationEnabled) {
       const due = new Date(Date.now() + settings.inactivityHours * 3600000);
@@ -438,17 +448,27 @@ export async function onWahaEvent(event: any) {
   }
   await track(userId, conversation, 'activity', `message:${m.id}`);
   const now = new Date();
+  const waitStartedAt = m.timestamp ? new Date(m.timestamp * 1000) : now;
   const updated = await Conversation.findOneAndUpdate(
     { _id: conversation._id },
-    {
-      $set: {
-        lastIncomingMessageId: m.id,
-        inactivityStage: 'none',
-        warningDueAt: null,
-        closeDueAt: null,
+    [
+      {
+        $set: {
+          lastIncomingMessageId: m.id,
+          inactivityStage: 'none',
+          warningDueAt: null,
+          closeDueAt: null,
+          conversationVersion: { $add: [{ $ifNull: ['$conversationVersion', 0] }, 1] },
+          attendantWaitingSince: {
+            $cond: [
+              { $in: ['$state', ['WAITING_HUMAN', 'HUMAN']] },
+              { $ifNull: ['$attendantWaitingSince', waitStartedAt] },
+              null,
+            ],
+          },
+        },
       },
-      $inc: { conversationVersion: 1 },
-    },
+    ],
     { new: true },
   );
   if (!updated) return false;
@@ -552,6 +572,9 @@ async function processJob(job: any) {
       const imageDescriptions = new Map(
         c.imageDescriptions.map((item) => [item.messageId, item.description]),
       );
+      const audioTranscriptions = new Map(
+        (c.audioTranscriptions || []).map((item) => [item.messageId, item.text]),
+      );
       for (const m of pending) {
         if (m.body) question += `\n${m.body}`;
         const location = messageLocation(m);
@@ -587,8 +610,26 @@ async function processJob(job: any) {
             return;
           }
         } else if (isAudio && m.media?.url) {
-          const audio = await waha.media(m.media.url);
-          question += `\n[Áudio transcrito] ${await transcribe(userId, audio.bytes, mime || audio.type)}`;
+          let transcription = m.id ? audioTranscriptions.get(m.id) || '' : '';
+          if (!transcription) {
+            const audio = await waha.media(m.media.url);
+            transcription = await transcribe(userId, audio.bytes, mime || audio.type);
+            if (m.id) {
+              audioTranscriptions.set(m.id, transcription);
+              await Conversation.updateOne(
+                { _id: c._id },
+                {
+                  $push: {
+                    audioTranscriptions: {
+                      $each: [{ messageId: m.id, text: transcription }],
+                      $slice: -10,
+                    },
+                  },
+                },
+              );
+            }
+          }
+          question += `\n[Áudio transcrito] ${transcription}`;
         }
       }
       if (sharedLocation) {
@@ -633,11 +674,14 @@ async function processJob(job: any) {
         .slice(-settings.historyLimit)
         .map((x) => {
           const description = x.id && imageDescriptions.get(x.id);
-          return description
-            ? {
-                ...x,
-                body: `${x.body || ''} [Descrição de imagem enviada pelo cliente, não verificada: ${description}]`,
-              }
+          if (description)
+            return {
+              ...x,
+              body: `${x.body || ''} [Descrição de imagem enviada pelo cliente, não verificada: ${description}]`,
+            };
+          const transcription = x.id && audioTranscriptions.get(x.id);
+          return transcription
+            ? { ...x, body: `${x.body || ''} [Áudio transcrito] ${transcription}` }
             : x;
         });
       let orderDraft = c.orderDraft
@@ -863,17 +907,19 @@ async function processJob(job: any) {
             state: 'AI',
           });
           if (!currentOrder) {
-            const push = buildOrderNotification(order, c.contactName);
-            const notification = await createNotification(userId, push, 'order');
-            emit(userId, 'notification.created', notification);
-            void sendNotificationToUser(userId, push, (error, status) =>
-              app?.log.warn(
-                { err: error, status, userId },
-                'Order push notification delivery failed',
-              ),
-            ).catch((error) =>
-              app?.log.warn({ err: error, userId }, 'Order push notification delivery failed'),
-            );
+            if (teamNotificationEnabled(settings, 'order')) {
+              const push = buildOrderNotification(order, c.contactName);
+              const notification = await createNotification(userId, push, 'order');
+              emit(userId, 'notification.created', notification);
+              void sendNotificationToUser(userId, push, (error, status) =>
+                app?.log.warn(
+                  { err: error, status, userId },
+                  'Order push notification delivery failed',
+                ),
+              ).catch((error) =>
+                app?.log.warn({ err: error, userId }, 'Order push notification delivery failed'),
+              );
+            }
             return;
           }
           let handedOff = false;
@@ -897,7 +943,7 @@ async function processJob(job: any) {
               'Order handoff failed; creating fallback notification',
             );
           }
-          if (!handedOff) {
+          if (!handedOff && teamNotificationEnabled(settings, 'order')) {
             const push = buildOrderNotification(order, currentOrder.contactName);
             const notification = await createNotification(userId, push, 'order');
             emit(userId, 'notification.created', notification);
@@ -1006,6 +1052,8 @@ async function processJob(job: any) {
             inactivityStage: 'none',
             warningDueAt: null,
             closeDueAt: null,
+            attendantWaitingSince: null,
+            attendantAlertedAt: null,
             clarificationCount: 0,
             pendingMessageIds: [],
           },
@@ -1022,7 +1070,7 @@ async function processJob(job: any) {
 type HandoffOptions = {
   sendNotice?: boolean;
   notification?: PushPayload;
-  notificationKind?: string;
+  notificationKind?: 'handoff' | 'order';
   eventKind?: 'handoff' | 'order';
   clearOrderDraft?: boolean;
 };
@@ -1033,10 +1081,13 @@ async function handoff(
   receivedAt = new Date(),
   options: HandoffOptions = {},
 ) {
+  const handoffAt = new Date();
   const update: Record<string, unknown> = {
     $set: {
       state: 'WAITING_HUMAN',
       handoffReason: reason,
+      attendantWaitingSince: handoffAt,
+      attendantAlertedAt: null,
       sendLeaseUntil: new Date(Date.now() + 30000),
     },
     $inc: { conversationVersion: 1 },
@@ -1075,31 +1126,40 @@ async function handoff(
     'handoff.requested',
     options.eventKind === 'order' ? { ...updated.toObject(), kind: 'order' } : updated,
   );
-  const push =
-    options.notification ||
-    handoffNotification(c.chatId, updated.handoffReason, updated.contactName);
-  const notification = await createNotification(
-    String(c.userId),
-    push,
-    options.notificationKind || 'handoff',
-  );
-  emit(String(c.userId), 'notification.created', notification);
-  void sendNotificationToUser(String(c.userId), push, (error, status) =>
-    app?.log.warn(
-      { err: error, status, userId: String(c.userId) },
-      'Push notification delivery failed',
-    ),
-  ).catch((error) =>
-    app?.log.warn({ err: error, userId: String(c.userId) }, 'Push notification could not be sent'),
-  );
+  const notificationKind = options.notificationKind || 'handoff';
+  if (teamNotificationEnabled(settings, notificationKind)) {
+    const push =
+      options.notification ||
+      handoffNotification(c.chatId, updated.handoffReason, updated.contactName);
+    const notification = await createNotification(String(c.userId), push, notificationKind);
+    emit(String(c.userId), 'notification.created', notification);
+    void sendNotificationToUser(String(c.userId), push, (error, status) =>
+      app?.log.warn(
+        { err: error, status, userId: String(c.userId) },
+        'Push notification delivery failed',
+      ),
+    ).catch((error) =>
+      app?.log.warn(
+        { err: error, userId: String(c.userId) },
+        'Push notification could not be sent',
+      ),
+    );
+  }
   return true;
 }
 
 async function markFailedJobHandoff(job: any, reason: string) {
+  const handoffAt = new Date();
   const updated = await Conversation.findOneAndUpdate(
     { _id: job.conversationId, userId: job.userId, state: 'AI' },
     {
-      $set: { state: 'WAITING_HUMAN', handoffReason: reason, pendingMessageIds: [] },
+      $set: {
+        state: 'WAITING_HUMAN',
+        handoffReason: reason,
+        pendingMessageIds: [],
+        attendantWaitingSince: handoffAt,
+        attendantAlertedAt: null,
+      },
       $inc: { conversationVersion: 1 },
     },
     { new: true },
@@ -1111,20 +1171,23 @@ async function markFailedJobHandoff(job: any, reason: string) {
       'handoff',
       `handoff:${updated.metricsCycleId || updated._id}`,
     );
-    const push = handoffNotification(updated.chatId, updated.handoffReason, updated.contactName);
-    const notification = await createNotification(String(job.userId), push);
-    emit(String(job.userId), 'notification.created', notification);
-    void sendNotificationToUser(String(job.userId), push, (error, status) =>
-      app?.log.warn(
-        { err: error, status, userId: String(job.userId) },
-        'Push notification delivery failed',
-      ),
-    ).catch((error) =>
-      app?.log.warn(
-        { err: error, userId: String(job.userId) },
-        'Push notification could not be sent',
-      ),
-    );
+    const settings = await userSettings(String(job.userId));
+    if (teamNotificationEnabled(settings, 'handoff')) {
+      const push = handoffNotification(updated.chatId, updated.handoffReason, updated.contactName);
+      const notification = await createNotification(String(job.userId), push);
+      emit(String(job.userId), 'notification.created', notification);
+      void sendNotificationToUser(String(job.userId), push, (error, status) =>
+        app?.log.warn(
+          { err: error, status, userId: String(job.userId) },
+          'Push notification delivery failed',
+        ),
+      ).catch((error) =>
+        app?.log.warn(
+          { err: error, userId: String(job.userId) },
+          'Push notification could not be sent',
+        ),
+      );
+    }
   }
 }
 let timer: NodeJS.Timeout | undefined;
@@ -1188,7 +1251,7 @@ async function pollActiveDeliveries() {
                 trackingUrl: result.trackingUrl,
               },
               order.chatId,
-              `/?chat=${encodeURIComponent(order.chatId)}#inbox`,
+              '/#deliveries',
             ),
           );
         emit(String(order.userId), 'order.updated', order);

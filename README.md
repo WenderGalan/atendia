@@ -53,6 +53,7 @@ cp .env.example .env
 Antes de subir os contêineres, ajuste o `.env`:
 
 - `COOKIE_SECRET`, `WAHA_API_KEY` e `WAHA_WEBHOOK_SECRET`: três segredos aleatórios e diferentes (por exemplo, `openssl rand -hex 32`).
+- `WEB_PORT`: porta do painel local (padrão `5173`). Ao trocar, ajuste também `WEB_ORIGIN` para a mesma origem, por exemplo `WEB_PORT=5180` e `WEB_ORIGIN=http://127.0.0.1:5180`, e reinicie a API e o front — a API lê o `.env` só ao iniciar, e a origem divergente retorna `Origem inválida` no login.
 - `BUSINESS_TIME_ZONE`: fuso usado pela IA e pela agenda do atendente (padrão `America/Campo_Grande`).
 - `OPENROUTER_API_KEY` e `OPENROUTER_TEXT_MODEL`: opcionais; habilitam IA, transcrição de áudio e leitura de imagens com `OPENROUTER_TRANSCRIPTION_MODEL` e `OPENROUTER_IMAGE_MODEL`.
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`: opcionais; habilitam notificações push. Gere uma vez com `npx web-push generate-vapid-keys --json` e use sempre o mesmo par.
@@ -74,7 +75,7 @@ npm run dev:api
 npm run dev:web
 ```
 
-Abra <http://127.0.0.1:5173> e entre com a conta criada. A documentação OpenAPI fica em <http://127.0.0.1:8787/docs>.
+Abra <http://127.0.0.1:5173> (ou a porta de `WEB_PORT`) e entre com a conta criada. A documentação OpenAPI fica em <http://127.0.0.1:8787/docs>.
 
 A automação começa desligada em cada conta e pode ser ativada em **Configurações**. Os comandos `npm run user:list`, `user:delete`, `user:reset-password` e `user:disable` administram contas pelo terminal. **Nunca publique o `.env`** — ele já está no `.gitignore`.
 

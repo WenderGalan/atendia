@@ -3,10 +3,12 @@ import {
   applyDefaultCity,
   applyDefaultState,
   buildOrderSummary,
+  customerScheduleFromMessage,
   emptyOrderAddress,
   isOrderComplete,
   looksLikeAffirmative,
   looksLikeConfirmation,
+  messageMentionsSchedule,
   mergeOrderDraft,
   missingOrderFields,
   normalizeFulfillment,
@@ -195,7 +197,22 @@ export function applyOrderTurn(input: OrderTurnInput): OrderTurnResult {
       scheduleText: '',
       notes: '',
     };
-  const draft = mergeOrderDraft(current, decision, current?.id ?? randomUUID());
+  const draft = mergeOrderDraft(current, decision, current?.id ?? randomUUID(), {
+    timeZone: input.timeZone,
+  });
+  const messageSchedule = customerScheduleFromMessage(input.question);
+  if (messageSchedule) {
+    // A mensagem atual manda no agendamento, mesmo que a extração tenha
+    // repetido o horário antigo do rascunho ou do histórico.
+    draft.scheduleText = messageSchedule;
+    draft.scheduledFor = undefined;
+  } else if (!current && decision.scheduleText.trim() && !messageMentionsSchedule(input.question)) {
+    // Pedido novo nunca herda o horário de um pedido anterior que ficou no
+    // histórico da conversa.
+    draft.scheduleText = '';
+    draft.scheduledFor = undefined;
+  }
+  draft.updatedAt = new Date();
   seedSavedAddress(draft, input.savedAddress ?? null, decision);
   applyDefaultCity(draft, input.defaultCity);
   applyDefaultState(draft, input.defaultState);

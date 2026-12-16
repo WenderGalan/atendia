@@ -9,13 +9,21 @@ import OrdersSettingsPanel from '@/components/settings/OrdersSettingsPanel.vue';
 import DeliverySettingsPanel from '@/components/settings/DeliverySettingsPanel.vue';
 import AiSettingsPanel from '@/components/settings/AiSettingsPanel.vue';
 import HumanSettingsPanel from '@/components/settings/HumanSettingsPanel.vue';
+import NotificationsSettingsPanel from '@/components/settings/NotificationsSettingsPanel.vue';
 import AppearancePanel from '@/components/settings/AppearancePanel.vue';
 
 const { busy, settings, saveSettings, settingsSection } = useAppContext();
 const root = ref<HTMLElement | null>(null);
 
 const tabs = settingsSections;
-const saveTabs: SettingsSection[] = ['automation', 'orders', 'delivery', 'ai', 'human'];
+const saveTabs: SettingsSection[] = [
+  'automation',
+  'orders',
+  'delivery',
+  'ai',
+  'human',
+  'notifications',
+];
 const showSave = computed(() => !!settings.value && saveTabs.includes(settingsSection.value));
 
 function selectSection(section: SettingsSection) {
@@ -78,6 +86,7 @@ function onTabKeydown(event: KeyboardEvent) {
         <DeliverySettingsPanel v-else-if="tab.id === 'delivery'" />
         <AiSettingsPanel v-else-if="tab.id === 'ai'" />
         <HumanSettingsPanel v-else-if="tab.id === 'human'" />
+        <NotificationsSettingsPanel v-else-if="tab.id === 'notifications'" />
         <AppearancePanel v-else />
       </div>
 

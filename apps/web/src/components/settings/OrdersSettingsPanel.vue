@@ -18,13 +18,22 @@ import type { MessageVariable } from '@/types/ui';
 
 const { settings, createSuggestedTopic } = useAppContext();
 
-const receivedVariables: MessageVariable[] = [{ token: 'resumo', label: 'Resumo' }];
-const confirmedVariables: MessageVariable[] = [
-  { token: 'total', label: 'Total' },
-  { token: 'valor_pedido', label: 'Valor do pedido' },
-  { token: 'entrega', label: 'Entrega' },
+const receivedVariables: MessageVariable[] = [
+  {
+    token: 'resumo',
+    label: 'Resumo',
+    sample:
+      'Itens: 2x Ração Golden 15 kg\nEntrega: Rua das Flores, 123, Centro, Campo Grande/MS\nQuando: amanhã às 17h',
+  },
 ];
-const canceledVariables: MessageVariable[] = [{ token: 'motivo', label: 'Motivo' }];
+const confirmedVariables: MessageVariable[] = [
+  { token: 'total', label: 'Total', sample: 'R$ 135,00' },
+  { token: 'valor_pedido', label: 'Valor do pedido', sample: 'R$ 120,00' },
+  { token: 'entrega', label: 'Entrega', sample: 'R$ 15,00' },
+];
+const canceledVariables: MessageVariable[] = [
+  { token: 'motivo', label: 'Motivo', sample: 'Sem estoque' },
+];
 
 const knowledgeIcons: Record<string, Component> = {
   'how-to-order': ClipboardList,
@@ -112,7 +121,7 @@ function iconFor(id: string) {
         v-model="settings.orderConfirmedMessage"
         :variables="confirmedVariables"
         :rows="3"
-        hint="Enviada quando o atendente confirma e escolhe avisar o cliente. Sem variável de total, o total é acrescentado ao final."
+        hint="Enviada quando o atendente confirma e escolhe avisar o cliente. Sem variável de total, o total é acrescentado ao final. Com a entrega isenta, a variável Entrega mostra “gratuito” em vez do valor."
       />
       <MessageEditor
         id="order-canceled-message"

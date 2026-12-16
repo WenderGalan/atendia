@@ -337,7 +337,7 @@ async function onMenuSelect(key: string) {
       </span>
       <span v-if="quote && !order.delivery" class="order-fact">
         <Truck :size="13" aria-hidden="true" />
-        Entrega {{ money(quote.feeCents) }}
+        {{ order.deliveryFeeWaived ? 'Entrega isenta' : `Entrega ${money(quote.feeCents)}` }}
         <template v-if="quoteExpired">(expirada)</template>
       </span>
       <span v-if="order.totalCents" class="order-fact">

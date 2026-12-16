@@ -45,6 +45,7 @@ export type Order = {
   quote?: DeliveryQuote | null;
   orderValueCents?: number;
   deliveryFeeCents?: number;
+  deliveryFeeWaived?: boolean;
   totalCents?: number;
   packageWeightKg?: number | null;
   paymentConfirmedAt?: string | null;
@@ -82,6 +83,7 @@ export type DeliveryItem = {
   delivery?: Order['delivery'];
   orderValueCents?: number;
   deliveryFeeCents?: number;
+  deliveryFeeWaived?: boolean;
   totalCents?: number;
   packageWeightKg?: number | null;
   paymentConfirmedAt?: string | null;

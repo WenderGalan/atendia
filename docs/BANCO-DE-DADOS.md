@@ -74,6 +74,7 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 - IA: `historyLimit`, `responseDelaySeconds`, `temperature`, `reasoningEffort`, `additionalInstructions` e `automaticReplyFooter`.
 - Mensagens e comandos: mensagens de handoff, assunção, encerramento, inatividade, pedido e entrega; `commandAssume` e `commandClose`.
 - Inatividade: `inactivityHours`, avisos e mensagem de encerramento.
+- Notificações da equipe: `handoffNotifyEnabled` (encaminhamento para atendente), `orderNotifyEnabled` (pedido aguardando confirmação), `orderScheduledNotifyEnabled`/`orderScheduledNotifyMinutes` (pedido programado avisado minutos antes do horário), `knowledgeCompletedNotifyEnabled` (análise de conversas concluída), `knowledgeFailedNotifyEnabled` (falha na análise) e `waitingAlertEnabled`/`waitingAlertMinutes` (aviso de espera longa uma vez por espera). Todos os interruptores ficam ligados por padrão quando o campo não existe; o aviso de pedido programado usa 60 minutos quando o campo de minutos não existe.
 - Pedidos: `ordersEnabled`, modalidades de entrega/retirada, `orderSequence`, `deliverySequence` e mensagens do ciclo do pedido.
 - Entregas: `deliveryQuoteEnabled`, notificações para a equipe e para o cliente, textos por status e credenciais da Uber.
 - Loja: `storeAddress`, usado como endereço de retirada nas cotações e entregas.
@@ -117,8 +118,9 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 
 - Identificação: `userId`, `chatId`, `contactId` e `contactName`.
 - Estado do atendimento: `state` (`AI`, `WAITING_HUMAN`, `HUMAN`), `assignedTo` e `handoffReason`.
-- Controle de mensagens: `lastIncomingMessageId`, `lastHandledMessageId`, `pendingMessageIds`, `recentEventIds`, `recentOutboundIds` e `imageDescriptions` (até 10 descrições).
+- Controle de mensagens: `lastIncomingMessageId`, `lastHandledMessageId`, `pendingMessageIds`, `recentEventIds`, `recentOutboundIds`, `imageDescriptions` (até 10 descrições) e `audioTranscriptions` (até 10 transcrições).
 - Inatividade e pausa: `lastAgentMessageAt`, `warningDueAt`, `closeDueAt`, `inactivityStage`, `temporaryPauseUntil`, `closedAt` e `closedReason`.
+- Espera por atendimento humano: `attendantWaitingSince`, início da espera atual, e `attendantAlertedAt`, quando o aviso de espera longa foi emitido para esse episódio.
 - Concorrência: `conversationVersion`, `sendLeaseUntil` e `outboundPendingUntil`.
 - Métricas: `metricsCycleId`, que separa os ciclos usados pelos indicadores.
 - Rascunho: `orderDraft`, com os dados parciais do pedido em andamento.
@@ -127,6 +129,7 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 
 - `{ userId: 1, chatId: 1 }`, único: identifica a conversa e impede duplicidade por conta/chat.
 - `{ userId: 1, state: 1, updatedAt: -1 }`: inbox, contagem de conversas aguardando atendente e listagem por estado.
+- `{ userId: 1, state: 1, attendantWaitingSince: 1 }`: varredura periódica de conversas em atendimento humano com espera vencida.
 
 **Quem usa:** inbox, ações de assumir/encerrar, motor de atendimento, simulação, pedidos e cálculo de indicadores.
 
@@ -222,14 +225,15 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 **Campos principais:**
 
 - Identificação: `userId`, `conversationId` (opcional em simulação), `chatId`, `contactName`, `draftId`, `origin` e `number`.
-- Conteúdo: `items`, `fulfillment` (`DELIVERY`/`PICKUP`), `address`, `scheduleText`, `scheduledFor`, `notes` e `summary`.
+- Conteúdo: `items`, `fulfillment` (`DELIVERY`/`PICKUP`), `address`, `scheduleText`, `scheduledFor`, `scheduledAlertedFor`, `notes` e `summary`. `scheduledAlertedFor` guarda o horário programado para o qual o aviso de pedido programado já foi emitido.
 - Entrega: `quote` (cotação) e `delivery` (status, entregador, URL de rastreio e datas).
-- Valores: `orderValueCents`, `deliveryFeeCents`, `totalCents`, `paymentConfirmedAt` e `packageWeightKg`.
+- Valores: `orderValueCents`, `deliveryFeeCents`, `deliveryFeeWaived`, `totalCents`, `paymentConfirmedAt` e `packageWeightKg`. `deliveryFeeWaived` indica que o atendente isentou a entrega na confirmação; nesse caso `deliveryFeeCents` fica zerado e `totalCents` soma apenas o pedido.
 - Ciclo: `status` (`AWAITING_REVIEW`, `CONFIRMED`, `COMPLETED`, `CANCELED`), `confirmedAt`, `completedAt`, `canceledAt` e `cancelReason`.
 
 **Índices:**
 
 - `{ userId: 1, status: 1, createdAt: -1 }`: fila de pedidos por status.
+- `{ userId: 1, status: 1, scheduledFor: 1 }`: varredura de pedidos programados que estão perto do horário.
 - `{ userId: 1, chatId: 1, createdAt: -1 }`: pedidos da conversa e último pedido do chat.
 - `{ userId: 1, completedAt: -1 }`: indicadores de pedidos concluídos.
 - `{ userId: 1, canceledAt: -1 }`: indicadores de pedidos cancelados.

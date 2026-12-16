@@ -101,6 +101,33 @@ export function handoffNotification(
   };
 }
 
+export type TeamNotificationKind =
+  'handoff' | 'order' | 'order-scheduled' | 'knowledge-completed' | 'knowledge-failed';
+
+export type TeamNotificationSettings = {
+  handoffNotifyEnabled?: boolean | null;
+  orderNotifyEnabled?: boolean | null;
+  orderScheduledNotifyEnabled?: boolean | null;
+  knowledgeCompletedNotifyEnabled?: boolean | null;
+  knowledgeFailedNotifyEnabled?: boolean | null;
+};
+
+export function notificationEnabled(value: unknown) {
+  return value !== false;
+}
+
+export function teamNotificationEnabled(
+  settings: TeamNotificationSettings | null | undefined,
+  kind: TeamNotificationKind,
+) {
+  if (kind === 'handoff') return notificationEnabled(settings?.handoffNotifyEnabled);
+  if (kind === 'order') return notificationEnabled(settings?.orderNotifyEnabled);
+  if (kind === 'order-scheduled') return notificationEnabled(settings?.orderScheduledNotifyEnabled);
+  if (kind === 'knowledge-completed')
+    return notificationEnabled(settings?.knowledgeCompletedNotifyEnabled);
+  return notificationEnabled(settings?.knowledgeFailedNotifyEnabled);
+}
+
 export type KnowledgeAnalysisNotification = {
   runId: string;
   periodLabel: string;

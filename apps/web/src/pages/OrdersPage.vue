@@ -85,6 +85,7 @@ async function onConfirm(payload: {
   notify: boolean;
   orderValueCents: number;
   paymentConfirmed: boolean;
+  waiveDeliveryFee: boolean;
 }) {
   if (!confirmTarget.value) return;
   const done = await confirmOrder(confirmTarget.value, payload);

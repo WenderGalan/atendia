@@ -14,6 +14,9 @@ import { syncAdditionalInstructionsTopic } from '../../services/additionalInstru
 import { normalizeCommands, storedCommands } from '../../services/rules.js';
 import { clearUberTokenCache, isUberAddressComplete } from '../../delivery/uberDirect.js';
 import { DELIVERY_DEFAULT_MESSAGES } from '../../delivery/statusNotice.js';
+import { normalizeWaitingAlertMinutes, waitingAlertEnabled } from '../../services/waitingAlerts.js';
+import { normalizeOrderScheduledNotifyMinutes } from '../../services/orderScheduleAlerts.js';
+import { notificationEnabled } from '../../services/notifications.js';
 import { id } from '../context.js';
 import { settingsInput } from '../schemas/settings.schema.js';
 
@@ -50,6 +53,16 @@ export async function getSettings(req: FastifyRequest) {
     automaticReplyFooter: s.automaticReplyFooter || '',
     commandAssume: storedCommands(s.commandAssume, '/assumir'),
     commandClose: storedCommands(s.commandClose, '/encerrar'),
+    handoffNotifyEnabled: notificationEnabled(s.handoffNotifyEnabled),
+    orderNotifyEnabled: notificationEnabled(s.orderNotifyEnabled),
+    orderScheduledNotifyEnabled: notificationEnabled(s.orderScheduledNotifyEnabled),
+    orderScheduledNotifyMinutes: normalizeOrderScheduledNotifyMinutes(
+      s.orderScheduledNotifyMinutes,
+    ),
+    knowledgeCompletedNotifyEnabled: notificationEnabled(s.knowledgeCompletedNotifyEnabled),
+    knowledgeFailedNotifyEnabled: notificationEnabled(s.knowledgeFailedNotifyEnabled),
+    waitingAlertEnabled: waitingAlertEnabled(s.waitingAlertEnabled),
+    waitingAlertMinutes: normalizeWaitingAlertMinutes(s.waitingAlertMinutes),
     aiConfigured: !!(config.OPENROUTER_API_KEY && config.OPENROUTER_TEXT_MODEL),
     audioConfigured: !!(config.OPENROUTER_API_KEY && config.OPENROUTER_TRANSCRIPTION_MODEL),
     imageConfigured: !!(config.OPENROUTER_API_KEY && config.OPENROUTER_IMAGE_MODEL),
@@ -71,7 +84,19 @@ export async function updateSettings(req: FastifyRequest) {
   if (data.commandAssume.some((command) => data.commandClose.includes(command)))
     throw new Error('Comandos de assumir e encerrar em conflito');
   const old = await userSettings(id(req));
-  const { uberClientSecret, uberWebhookSecret, ...settingsUpdate } = data;
+  const {
+    uberClientSecret,
+    uberWebhookSecret,
+    handoffNotifyEnabled: handoffNotifyEnabledInput,
+    orderNotifyEnabled: orderNotifyEnabledInput,
+    orderScheduledNotifyEnabled: orderScheduledNotifyEnabledInput,
+    orderScheduledNotifyMinutes: orderScheduledNotifyMinutesInput,
+    knowledgeCompletedNotifyEnabled: knowledgeCompletedNotifyEnabledInput,
+    knowledgeFailedNotifyEnabled: knowledgeFailedNotifyEnabledInput,
+    waitingAlertEnabled: enabledWaitingAlert,
+    waitingAlertMinutes: waitingAlertMinutesInput,
+    ...settingsUpdate
+  } = data;
   if (data.automationEnabled && (!config.OPENROUTER_API_KEY || !config.OPENROUTER_TEXT_MODEL))
     throw new Error('Configure OpenRouter no .env antes de ativar a IA');
   if (
@@ -89,6 +114,23 @@ export async function updateSettings(req: FastifyRequest) {
     {
       $set: {
         ...settingsUpdate,
+        handoffNotifyEnabled:
+          handoffNotifyEnabledInput ?? notificationEnabled(old.handoffNotifyEnabled),
+        orderNotifyEnabled: orderNotifyEnabledInput ?? notificationEnabled(old.orderNotifyEnabled),
+        orderScheduledNotifyEnabled:
+          orderScheduledNotifyEnabledInput ?? notificationEnabled(old.orderScheduledNotifyEnabled),
+        orderScheduledNotifyMinutes:
+          orderScheduledNotifyMinutesInput ??
+          normalizeOrderScheduledNotifyMinutes(old.orderScheduledNotifyMinutes),
+        knowledgeCompletedNotifyEnabled:
+          knowledgeCompletedNotifyEnabledInput ??
+          notificationEnabled(old.knowledgeCompletedNotifyEnabled),
+        knowledgeFailedNotifyEnabled:
+          knowledgeFailedNotifyEnabledInput ??
+          notificationEnabled(old.knowledgeFailedNotifyEnabled),
+        waitingAlertEnabled: enabledWaitingAlert ?? waitingAlertEnabled(old.waitingAlertEnabled),
+        waitingAlertMinutes:
+          waitingAlertMinutesInput ?? normalizeWaitingAlertMinutes(old.waitingAlertMinutes),
         ...(uberClientSecret.trim() ? { uberClientSecret: uberClientSecret.trim() } : {}),
         ...(uberWebhookSecret.trim() ? { uberWebhookSecret: uberWebhookSecret.trim() } : {}),
       },

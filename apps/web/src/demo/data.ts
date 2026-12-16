@@ -35,6 +35,7 @@ export type DemoMessage = {
   action?: string;
   reason?: string;
   imageDescription?: string;
+  mediaText?: string;
 };
 
 export type DemoTopic = {
@@ -100,6 +101,7 @@ export type DemoOrder = {
   cancelReason: string | null;
   orderValueCents?: number;
   deliveryFeeCents?: number;
+  deliveryFeeWaived?: boolean;
   totalCents?: number;
   packageWeightKg?: number | null;
   paymentConfirmedAt?: string | null;
@@ -141,6 +143,14 @@ export type DemoSettings = {
   inactivityHours: number;
   inactivityWarningMessage: string;
   inactivityClosingMessage: string;
+  handoffNotifyEnabled: boolean;
+  orderNotifyEnabled: boolean;
+  orderScheduledNotifyEnabled: boolean;
+  orderScheduledNotifyMinutes: number;
+  knowledgeCompletedNotifyEnabled: boolean;
+  knowledgeFailedNotifyEnabled: boolean;
+  waitingAlertEnabled: boolean;
+  waitingAlertMinutes: number;
   ordersEnabled: boolean;
   orderDeliveryEnabled: boolean;
   orderPickupEnabled: boolean;
@@ -148,6 +158,21 @@ export type DemoSettings = {
   orderConfirmedMessage: string;
   orderCanceledMessage: string;
   deliveryQuoteEnabled: boolean;
+  deliveryNotifyRequested: boolean;
+  deliveryNotifyPickup: boolean;
+  deliveryNotifyInTransit: boolean;
+  deliveryNotifyDelivered: boolean;
+  deliveryNotifyCanceled: boolean;
+  deliveryCustomerNotifyRequested: boolean;
+  deliveryCustomerNotifyPickup: boolean;
+  deliveryCustomerNotifyInTransit: boolean;
+  deliveryCustomerNotifyDelivered: boolean;
+  deliveryCustomerNotifyCanceled: boolean;
+  deliveryRequestedMessage: string;
+  deliveryPickupMessage: string;
+  deliveryInTransitMessage: string;
+  deliveryDeliveredMessage: string;
+  deliveryCanceledMessage: string;
   uberCustomerId: string;
   uberClientId: string;
   uberClientSecret: string;
@@ -244,7 +269,9 @@ const chatLucas = '5567988889999@c.us';
 const chatAline = '5567989990000@c.us';
 const chatThiago = '5567980001111@c.us';
 
-type ChatLine = [fromMe: boolean, body: string];
+type ChatMedia = { type: 'image' | 'audio'; text: string };
+
+type ChatLine = [fromMe: boolean, body: string, media?: ChatMedia];
 
 type ChatDefinition = {
   chatId: string;
@@ -374,6 +401,7 @@ const chatDefinitions: ChatDefinition[] = [
     gap: 4,
     lines: [
       [false, 'Comprei uma coleira semana passada e veio com o fecho quebrado.'],
+      [false, '', { type: 'image', text: 'Foto de uma coleira azul com o fecho quebrado.' }],
       [true, 'Sinto muito por isso. A troca pode ser feita em até 7 dias com a nota fiscal.'],
       [false, 'Tenho a nota aqui. Preciso levar a coleira?'],
       [true, 'Sim, traga a coleira e a nota. Se preferir, trocamos por outro modelo.'],
@@ -388,7 +416,7 @@ const chatDefinitions: ChatDefinition[] = [
     endsAt: NOW - 3 * HOUR,
     gap: 5,
     lines: [
-      [false, 'Oi, posso pagar no crédito?'],
+      [false, '', { type: 'audio', text: 'Oi, posso pagar no crédito?' }],
       [true, 'Pode sim, em até 3x sem juros.'],
       [false, 'E no pix tem desconto?'],
       [true, 'No pix não temos desconto, mas o pagamento é confirmado na hora.'],
@@ -454,12 +482,13 @@ const chatDefinitions: ChatDefinition[] = [
 ];
 
 const toMessages = (definition: ChatDefinition): DemoMessage[] =>
-  definition.lines.map(([fromMe, body], index) => ({
+  definition.lines.map(([fromMe, body, media], index) => ({
     id: `${definition.chatId}-${index + 1}`,
     body,
     fromMe,
     timestamp: definition.endsAt - (definition.lines.length - 1 - index) * definition.gap * MINUTE,
-    type: 'chat',
+    type: media?.type || 'chat',
+    ...(media ? { hasMedia: true, mediaText: media.text } : {}),
   }));
 
 export const initialChats: DemoChat[] = chatDefinitions.map((definition) => ({
@@ -845,6 +874,14 @@ export const initialSettings: DemoSettings = {
     'Ainda precisa de ajuda? Se não houver resposta, encerraremos este atendimento.',
   inactivityClosingMessage:
     'Encerramos este atendimento por inatividade. Envie uma nova mensagem se precisar.',
+  handoffNotifyEnabled: true,
+  orderNotifyEnabled: true,
+  orderScheduledNotifyEnabled: true,
+  orderScheduledNotifyMinutes: 60,
+  knowledgeCompletedNotifyEnabled: true,
+  knowledgeFailedNotifyEnabled: true,
+  waitingAlertEnabled: true,
+  waitingAlertMinutes: 15,
   ordersEnabled: true,
   orderDeliveryEnabled: true,
   orderPickupEnabled: true,
@@ -854,6 +891,25 @@ export const initialSettings: DemoSettings = {
     'Seu pedido foi confirmado pelo atendente. Em breve, seguimos com os detalhes por aqui.',
   orderCanceledMessage: 'Seu pedido foi cancelado. Se precisar de algo, é só chamar por aqui.',
   deliveryQuoteEnabled: true,
+  deliveryNotifyRequested: true,
+  deliveryNotifyPickup: true,
+  deliveryNotifyInTransit: true,
+  deliveryNotifyDelivered: true,
+  deliveryNotifyCanceled: true,
+  deliveryCustomerNotifyRequested: false,
+  deliveryCustomerNotifyPickup: false,
+  deliveryCustomerNotifyInTransit: false,
+  deliveryCustomerNotifyDelivered: false,
+  deliveryCustomerNotifyCanceled: false,
+  deliveryRequestedMessage:
+    'Sua entrega foi solicitada e já está sendo organizada. Avisamos por aqui quando houver novidades.',
+  deliveryPickupMessage:
+    'O entregador {{entregador}} está a caminho da loja para coletar seu pedido. Veículo: {{veiculo}}.',
+  deliveryInTransitMessage:
+    'Seu pedido foi coletado e está a caminho. Entregador: {{entregador}}. Veículo: {{veiculo}}. Placa: {{placa}}.',
+  deliveryDeliveredMessage: 'Sua entrega chegou! Seu pedido foi finalizado.',
+  deliveryCanceledMessage:
+    'A entrega foi cancelada. A equipe vai continuar o atendimento por aqui.',
   uberCustomerId: 'demo-customer',
   uberClientId: 'demo-client',
   uberClientSecret: '',
@@ -873,6 +929,16 @@ export const initialSettings: DemoSettings = {
 
 export const initialNotifications: DemoNotification[] = [
   {
+    id: 'demo-notification-4',
+    kind: 'order-scheduled',
+    title: 'Pedido programado se aproximando',
+    body: 'Pedido #105 de Patrícia Nunes está programado para amanhã às 14:00 (em 45 min).',
+    chatId: chatPatricia,
+    link: '/#orders',
+    readAt: null,
+    createdAt: isoAgo(1 * MINUTE),
+  },
+  {
     id: 'demo-notification-0',
     kind: 'order',
     title: 'Novo pedido para confirmar',
@@ -889,6 +955,15 @@ export const initialNotifications: DemoNotification[] = [
     chatId: chatCamila,
     readAt: null,
     createdAt: isoAgo(6 * MINUTE),
+  },
+  {
+    id: 'demo-notification-3',
+    kind: 'waiting',
+    title: 'Cliente aguardando atendimento',
+    body: 'Cliente Camila Ribeiro aguarda um atendente há 16 min.',
+    chatId: chatCamila,
+    readAt: null,
+    createdAt: isoAgo(2 * MINUTE),
   },
   {
     id: 'demo-notification-2',

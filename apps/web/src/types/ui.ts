@@ -12,4 +12,5 @@ export type ActionSheetItem = {
 export type MessageVariable = {
   token: string;
   label: string;
+  sample: string;
 };

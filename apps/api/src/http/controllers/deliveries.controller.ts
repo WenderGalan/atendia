@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Order, StandaloneDelivery, WhatsappSession, userSettings } from '../../db/models.js';
 import { emit } from '../../services/engine.js';
-import { orderAddressInput } from '../../services/orders.js';
+import { orderAddressInput, orderDeliveryFeeCents } from '../../services/orders.js';
 import {
   applyUberDeliveryToOrder,
   cancelUberDelivery,
@@ -157,8 +157,8 @@ export async function requestOrderDelivery(req: FastifyRequest, reply: FastifyRe
       })),
     );
     order.packageWeightKg = weightKg;
-    order.deliveryFeeCents = order.quote.feeCents;
-    order.totalCents = (order.orderValueCents || 0) + order.deliveryFeeCents;
+    order.deliveryFeeCents = order.deliveryFeeWaived ? 0 : order.quote.feeCents;
+    order.totalCents = (order.orderValueCents || 0) + orderDeliveryFeeCents(order);
     const now = new Date().toISOString();
     order.delivery = {
       provider: 'uber',
@@ -184,7 +184,7 @@ export async function requestOrderDelivery(req: FastifyRequest, reply: FastifyRe
           trackingUrl: result.trackingUrl,
         },
         order.chatId,
-        `/?chat=${encodeURIComponent(order.chatId)}#inbox`,
+        '/#deliveries',
       ),
       req.log,
     );
@@ -248,7 +248,7 @@ export async function cancelOrderDelivery(req: FastifyRequest, reply: FastifyRep
           trackingUrl: order.delivery?.trackingUrl ?? undefined,
         },
         order.chatId,
-        `/?chat=${encodeURIComponent(order.chatId)}#inbox`,
+        '/#deliveries',
       ),
       req.log,
     );
@@ -300,7 +300,7 @@ export async function refreshOrderDelivery(req: FastifyRequest, reply: FastifyRe
             trackingUrl: order.delivery?.trackingUrl ?? undefined,
           },
           order.chatId,
-          `/?chat=${encodeURIComponent(order.chatId)}#inbox`,
+          '/#deliveries',
         ),
         req.log,
       );

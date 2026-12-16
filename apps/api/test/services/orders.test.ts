@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alignScheduledFor,
   applyDefaultCity,
   applyLocationAddress,
   applyDefaultState,
@@ -9,6 +10,7 @@ import {
   buildOrderSearchFilter,
   buildOrderSummary,
   canQuoteDelivery,
+  customerScheduleFromMessage,
   formatDeliveryQuoteLine,
   formatScheduledFor,
   hasDeliveryAddress,
@@ -18,9 +20,11 @@ import {
   looksLikeConfirmation,
   looksLikeOrderIntent,
   looksLikeOrderStatus,
+  messageMentionsSchedule,
   mergeOrderDraft,
   missingOrderFields,
   normalizeFulfillment,
+  orderDeliveryFeeCents,
   orderFollowUpMessage,
   orderPayableCents,
   orderReceivedMessage,
@@ -28,6 +32,7 @@ import {
   orderDecisionSchema,
   orderUpdateSchema,
   parseFulfillmentAnswer,
+  parseScheduleClock,
   parseScheduledFor,
   scheduleNeedsTime,
   seedSavedAddress,
@@ -100,6 +105,47 @@ describe('rascunho de pedido', () => {
     expect(parseScheduledFor('2026-12-04T18:00:00Z')).toBeInstanceOf(Date);
     expect(parseScheduledFor('2026-12-04T18:00:00')).toBeUndefined();
     expect(parseScheduledFor('amanhã')).toBeUndefined();
+  });
+
+  it('corrige o horário normalizado quando a IA usa outro fuso', () => {
+    const corrected = alignScheduledFor(
+      'amanhã de tarde às 17',
+      '2026-12-17T17:00:00-03:00',
+      'America/Campo_Grande',
+    );
+    expect(corrected?.toISOString()).toBe('2026-12-17T21:00:00.000Z');
+    expect(formatScheduledFor(corrected, 'America/Campo_Grande')).toBe('17/12/2026 às 17:00');
+    const unchanged = alignScheduledFor(
+      'amanhã de tarde às 17',
+      '2026-12-17T21:00:00.000Z',
+      'America/Campo_Grande',
+    );
+    expect(unchanged?.toISOString()).toBe('2026-12-17T21:00:00.000Z');
+    const merged = mergeOrderDraft(
+      null,
+      decision({
+        scheduleText: 'amanhã de tarde às 17',
+        scheduledFor: '2026-12-17T16:00:00-04:00',
+      }),
+      'draft-fuso',
+      { timeZone: 'America/Campo_Grande' },
+    );
+    expect(formatScheduledFor(merged.scheduledFor, 'America/Campo_Grande')).toBe(
+      '17/12/2026 às 17:00',
+    );
+  });
+
+  it('lê a hora dita pelo cliente e reconhece pedidos imediatos', () => {
+    expect(parseScheduleClock('amanhã de tarde às 17')).toEqual({ hour: 17, minute: 0 });
+    expect(parseScheduleClock('sexta às 9:30')).toEqual({ hour: 9, minute: 30 });
+    expect(parseScheduleClock('hoje às 5 da tarde')).toEqual({ hour: 17, minute: 0 });
+    expect(parseScheduleClock('o quanto antes')).toBeNull();
+    expect(messageMentionsSchedule('Quero 10 kg de ração')).toBe(false);
+    expect(messageMentionsSchedule('Boa tarde, quero 10 kg de ração')).toBe(false);
+    expect(messageMentionsSchedule('quero pra entrega amanhã de tarde')).toBe(true);
+    expect(customerScheduleFromMessage('Quero pra entrega agora')).toBe('agora');
+    expect(customerScheduleFromMessage('Pode ser o quanto antes.')).toBe('o quanto antes');
+    expect(customerScheduleFromMessage('agora sim, pode ser')).toBeNull();
   });
 
   it('calcula os campos faltantes de entrega e de retirada', () => {
@@ -580,6 +626,51 @@ describe('edição e notificação do pedido', () => {
     const withPlaceholder = buildOrderConfirmedMessage('Total: {{total}}', 1000, 500);
     expect(withPlaceholder).toContain('15,00');
     expect(withPlaceholder.match(/15,00/g)).toHaveLength(1);
+  });
+
+  it('mostra "gratuito" no lugar do valor da entrega quando ela é isenta', () => {
+    expect(
+      buildOrderConfirmedMessage('Entrega: {{entrega}} | Total: {{total}}', 1000, 500, {
+        deliveryFeeWaived: true,
+      }),
+    ).toMatch(/^Entrega: gratuito \| Total: R\$\s10,00$/);
+    expect(buildOrderConfirmedMessage('Entrega: {{entrega}}', 1000, 500)).toMatch(
+      /^Entrega: R\$\s5,00$/,
+    );
+    const appended = buildOrderConfirmedMessage('Pedido confirmado.', 1000, 500, {
+      deliveryFeeWaived: true,
+    });
+    expect(appended).toMatch(/Total: R\$\s10,00/);
+    expect(appended).not.toContain('15,00');
+    expect(
+      orderDeliveryFeeCents({
+        fulfillment: 'DELIVERY',
+        deliveryFeeCents: 0,
+        deliveryFeeWaived: true,
+        quote: { feeCents: 500 },
+      }),
+    ).toBe(0);
+    expect(
+      orderDeliveryFeeCents({
+        fulfillment: 'DELIVERY',
+        deliveryFeeCents: 500,
+        quote: { feeCents: 500 },
+      }),
+    ).toBe(500);
+    expect(
+      orderDeliveryFeeCents({
+        fulfillment: 'DELIVERY',
+        deliveryFeeCents: 0,
+        quote: { feeCents: 500 },
+      }),
+    ).toBe(500);
+    expect(
+      orderDeliveryFeeCents({
+        fulfillment: 'PICKUP',
+        deliveryFeeCents: 500,
+        quote: { feeCents: 500 },
+      }),
+    ).toBe(0);
   });
 
   it('preenche o motivo na mensagem de cancelamento', () => {

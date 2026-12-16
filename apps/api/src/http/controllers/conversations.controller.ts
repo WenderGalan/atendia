@@ -11,6 +11,11 @@ import { privateChat, waha } from '../../integrations/waha.js';
 import { suggest } from '../../ai.js';
 import { close, emit, enqueue, send, takeover } from '../../services/engine.js';
 import { missingStateChats, type ConversationStateRow } from '../../services/conversations.js';
+import {
+  loadConversationMediaCache,
+  resolveMessageContent,
+} from '../../services/messageContent.js';
+import { clearAttendantWait } from '../../services/waitingAlerts.js';
 import { id, params } from '../context.js';
 import { bodyText } from '../schemas/conversations.schema.js';
 
@@ -128,6 +133,7 @@ export async function sendMessage(req: FastifyRequest) {
       },
     );
   const message = await send(id(req), chatId, text);
+  await clearAttendantWait(id(req), chatId, new Date());
   const current = await Conversation.findOne({ userId: id(req), chatId });
   if (current?.state === 'HUMAN' && settings.automationEnabled) {
     const due = new Date(Date.now() + settings.inactivityHours * 3600000);
@@ -166,14 +172,40 @@ export async function closeConversation(req: FastifyRequest) {
   return close(id(req), params(req), 'manual', notify);
 }
 
+async function incomingMessage(req: FastifyRequest, chatId: string, messageId: string) {
+  const s = await userSession(id(req));
+  const history = await waha.messages(s.wahaSessionName, chatId, 30);
+  const message = history.find((x) => x.id === messageId && !x.fromMe);
+  if (!message) throw new Error('Mensagem não encontrada');
+  return { history, message };
+}
+
+export async function messageContent(req: FastifyRequest) {
+  const chatId = params(req);
+  if (!privateChat(chatId)) throw new Error('Chat inválido');
+  const { messageId } = z.object({ messageId: z.string().min(1) }).parse(req.body);
+  const { message } = await incomingMessage(req, chatId, messageId);
+  const content = await resolveMessageContent(id(req), chatId, message);
+  return { kind: content.kind, text: content.text.slice(0, 4000) };
+}
+
 export async function suggestReply(req: FastifyRequest) {
   const chatId = params(req);
   if (!privateChat(chatId)) throw new Error('Chat inválido');
   const { messageId } = z.object({ messageId: z.string().min(1) }).parse(req.body);
-  const s = await userSession(id(req));
-  const history = await waha.messages(s.wahaSessionName, chatId, 30);
-  const m = history.find((x) => x.id === messageId && !x.fromMe);
-  if (!m) throw new Error('Mensagem não encontrada');
+  const { history, message: m } = await incomingMessage(req, chatId, messageId);
+  const mediaCache = await loadConversationMediaCache(id(req), chatId);
+  const target = await resolveMessageContent(id(req), chatId, m, { cache: mediaCache });
+  const contextualHistory = await Promise.all(
+    history.map(async (item) => {
+      if (item.id === m.id) return { ...item, body: target.promptText };
+      const content = await resolveMessageContent(id(req), chatId, item, {
+        cache: mediaCache,
+        cachedOnly: true,
+      });
+      return content.promptText ? { ...item, body: content.promptText } : item;
+    }),
+  );
   const settings = await userSettings(id(req));
   const conversation = await Conversation.findOne({ userId: id(req), chatId });
   const saved = await CustomerAddress.findOne({ userId: id(req), chatId }).lean();
@@ -205,5 +237,5 @@ export async function suggestReply(req: FastifyRequest) {
             : null,
         }
       : undefined;
-  return { text: await suggest(id(req), m.body || '', history, orderContext) };
+  return { text: await suggest(id(req), target.promptText, contextualHistory, orderContext) };
 }

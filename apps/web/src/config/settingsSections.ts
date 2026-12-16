@@ -1,4 +1,13 @@
-import { Bot, Hand, MessageCircle, Package, Paintbrush, Sparkles, Truck } from 'lucide-vue-next';
+import {
+  Bell,
+  Bot,
+  Hand,
+  MessageCircle,
+  Package,
+  Paintbrush,
+  Sparkles,
+  Truck,
+} from 'lucide-vue-next';
 
 export const settingsSections = [
   {
@@ -22,7 +31,7 @@ export const settingsSections = [
   {
     id: 'delivery',
     label: 'Entrega',
-    description: 'Uber Direct, endereço e avisos',
+    description: 'Uber Direct, cotação e endereço',
     icon: Truck,
   },
   {
@@ -36,6 +45,12 @@ export const settingsSections = [
     label: 'Atendimento humano',
     description: 'Horários e transição de atendimento',
     icon: Hand,
+  },
+  {
+    id: 'notifications',
+    label: 'Notificações',
+    description: 'Avisos da equipe e mensagens automáticas',
+    icon: Bell,
   },
   {
     id: 'appearance',

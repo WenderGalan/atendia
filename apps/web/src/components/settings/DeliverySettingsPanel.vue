@@ -3,7 +3,6 @@ import { computed } from 'vue';
 import { BadgeCheck, Clock3, Copy, KeyRound, MapPin, Truck, Webhook } from 'lucide-vue-next';
 import { useAppContext } from '@/composables/appContext';
 import AddressAutocomplete from '@/components/common/AddressAutocomplete.vue';
-import DeliveryNotificationSettings from '@/components/settings/DeliveryNotificationSettings.vue';
 
 const { settings, me, showToast } = useAppContext();
 const uberReady = computed(() => !!settings.value?.deliveryQuoteConfigured);
@@ -285,6 +284,5 @@ function fillStoreAddress(value: {
         da loja na cotação.
       </p>
     </div>
-    <DeliveryNotificationSettings />
   </div>
 </template>

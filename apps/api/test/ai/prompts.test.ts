@@ -121,6 +121,8 @@ describe('catálogo de prompts', () => {
     const rules = orderRules(orderContext, 'America/Campo_Grande');
     expect(rules).toContain('PEDIDOS:');
     expect(rules).not.toContain(summary);
+    expect(rules).toContain('Nunca copie o horário de um pedido anterior');
+    expect(rules).toContain('sem arredondar e sem converter para outro fuso');
     const user = decisionUserPrompt({
       history: [],
       question: 'Qual o status do meu pedido?',
@@ -212,15 +214,16 @@ describe('catálogo de prompts', () => {
   });
 
   it('preserva entradas dinâmicas essenciais dos builders', () => {
-    expect(
-      orderExtractionSystemPrompt({
-        timeZone: 'America/Campo_Grande',
-        currentDate: '04/12/2026',
-        currentTime: '10:00',
-        deliveryEnabled: true,
-        pickupEnabled: true,
-      }),
-    ).toContain('Você extrai dados');
+    const orderExtraction = orderExtractionSystemPrompt({
+      timeZone: 'America/Campo_Grande',
+      currentDate: '04/12/2026',
+      currentTime: '10:00',
+      deliveryEnabled: true,
+      pickupEnabled: true,
+    });
+    expect(orderExtraction).toContain('Você extrai dados');
+    expect(orderExtraction).toContain('nunca copie o horário de um pedido anterior');
+    expect(orderExtraction).toContain('sem arredondar e sem converter para outro fuso');
     expect(draftSystemPrompt(['Outros'])).toContain('"Outros"');
     const extraction = knowledgeExtractionSystemPrompt({
       categoryNames: ['Outros'],
