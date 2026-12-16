@@ -6,10 +6,14 @@ vi.mock('../../src/db/models.js', () => ({
   userSettings: vi.fn(),
 }));
 vi.mock('../../src/services/engine.js', () => ({ emit: vi.fn(), send: vi.fn() }));
+vi.mock('../../src/services/simulationChat.js', () => ({
+  finishSimulationOrderReview: vi.fn(),
+}));
 
 import { Conversation, Order, userSettings } from '../../src/db/models.js';
 import { send } from '../../src/services/engine.js';
-import { confirmOrder } from '../../src/http/controllers/orders.controller.js';
+import { finishSimulationOrderReview } from '../../src/services/simulationChat.js';
+import { cancelOrder, confirmOrder } from '../../src/http/controllers/orders.controller.js';
 
 const orderId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const chatId = '5511999999999@c.us';
@@ -49,6 +53,7 @@ beforeEach(() => {
     orderConfirmedMessage: 'Entrega: {{entrega}} | Total: {{total}}',
     automaticReplyFooter: '',
   } as any);
+  vi.mocked(finishSimulationOrderReview).mockResolvedValue(true);
 });
 
 describe('confirmação de pedido com entrega isenta', () => {
@@ -102,5 +107,92 @@ describe('confirmação de pedido com entrega isenta', () => {
     expect(vi.mocked(send).mock.calls[0]?.[2]).toMatch(
       /^Entrega: R\$\s18,50 \| Total: R\$\s108,50$/,
     );
+  });
+});
+
+describe('pedidos da simulação', () => {
+  const simulationOrder = {
+    ...existingOrder,
+    origin: 'simulation',
+    chatId: '__simulation__',
+    orderValueCents: 9000,
+    deliveryFeeCents: 0,
+    deliveryFeeWaived: true,
+  };
+  const request = (body: Record<string, unknown>) => confirmRequest(body);
+
+  beforeEach(() => {
+    vi.mocked(Order.findOne).mockResolvedValue({
+      ...simulationOrder,
+      status: 'AWAITING_REVIEW',
+    } as any);
+    vi.mocked(Order.findOneAndUpdate).mockResolvedValue({
+      ...simulationOrder,
+      status: 'CONFIRMED',
+    } as any);
+    vi.mocked(Conversation.findOne).mockResolvedValue(null);
+  });
+
+  it('exibe o aviso de confirmação no chat da simulação sem enviar WhatsApp', async () => {
+    const result = await confirmOrder(
+      request({
+        notify: true,
+        orderValueCents: 9000,
+        paymentConfirmed: false,
+        waiveDeliveryFee: true,
+      }),
+      { code: vi.fn() } as any,
+    );
+
+    expect(result).toMatchObject({ noticeSent: true });
+    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', {
+      action: 'order-confirmed',
+      body: expect.stringMatching(/^Entrega: gratuito \| Total: R\$\s90,00$/),
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('confirma sem aviso e devolve a simulação para a IA', async () => {
+    const result = await confirmOrder(
+      request({
+        notify: false,
+        orderValueCents: 9000,
+        paymentConfirmed: false,
+        waiveDeliveryFee: true,
+      }),
+      { code: vi.fn() } as any,
+    );
+
+    expect(result).toMatchObject({ noticeSent: true });
+    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', null);
+  });
+
+  it('exibe o aviso de cancelamento no chat da simulação', async () => {
+    vi.mocked(Order.findOneAndUpdate).mockResolvedValue({
+      ...simulationOrder,
+      status: 'CANCELED',
+      cancelReason: 'Sem estoque',
+    } as any);
+    vi.mocked(userSettings).mockResolvedValue({
+      orderCanceledMessage: 'Cancelado: {{motivo}}',
+      automaticReplyFooter: '',
+    } as any);
+
+    const result = await cancelOrder(
+      {
+        userId: 'user-1',
+        params: { id: orderId },
+        body: { notify: true, reason: 'Sem estoque' },
+        log: { warn: vi.fn() },
+      } as any,
+      { code: vi.fn() } as any,
+    );
+
+    expect(result).toMatchObject({ noticeSent: true });
+    expect(finishSimulationOrderReview).toHaveBeenCalledWith('user-1', {
+      action: 'order-canceled',
+      body: 'Cancelado: Sem estoque',
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 });

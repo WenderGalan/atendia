@@ -59,3 +59,35 @@ test('no mobile os resultados cabem na tela', async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('resultados rolam apenas o conteúdo, sem scroll na página', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openResults(page);
+  await expect(page.getByRole('img', { name: /Atividade da IA/ })).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const results = document.querySelector('.results-page');
+    return {
+      rootOverflow: document.documentElement.scrollHeight - window.innerHeight,
+      bodyOverflow: document.body.scrollHeight - window.innerHeight,
+      resultsScrollable: !!results && results.scrollHeight > results.clientHeight,
+    };
+  });
+  expect(layout.rootOverflow).toBeLessThanOrEqual(1);
+  expect(layout.bodyOverflow).toBeLessThanOrEqual(1);
+  expect(layout.resultsScrollable).toBe(true);
+
+  await page.setViewportSize({ width: 1024, height: 580 });
+  await page.waitForTimeout(100);
+  const shortLayout = await page.evaluate(() => ({
+    rootOverflow: document.documentElement.scrollHeight - window.innerHeight,
+    bodyOverflow: document.body.scrollHeight - window.innerHeight,
+  }));
+  expect(shortLayout.rootOverflow).toBeLessThanOrEqual(1);
+  expect(shortLayout.bodyOverflow).toBeLessThanOrEqual(1);
+  expect(
+    await page.evaluate(() => {
+      window.scrollTo(0, 300);
+      return window.scrollY;
+    }),
+  ).toBe(0);
+});

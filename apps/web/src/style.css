@@ -149,7 +149,6 @@ h3 {
 .app-shell {
   display: flex;
   height: 100dvh;
-  min-height: 600px;
   overflow: hidden;
 }
 .brand-word {
@@ -3894,6 +3893,7 @@ input[type='checkbox']:disabled {
   font-weight: 800;
 }
 .results-chart-card {
+  position: relative;
   min-width: 0;
   padding: 14px 14px 10px;
   border: 1px solid #e0ebe9;

@@ -1040,35 +1040,50 @@ const routes: Route[] = [
         return fail('Informe o valor do pedido antes de marcar o pagamento.', 400);
       if (body.paymentConfirmed) order.paymentConfirmedAt = nowIso();
       const notify = body.notify !== false;
-      if (notify) {
-        const chat = chatById(order.chatId);
-        const text = renderOrderConfirmedMessage(
-          state.settings.orderConfirmedMessage,
-          order.orderValueCents,
-          order.deliveryFeeCents,
-          { deliveryFeeWaived: order.deliveryFeeWaived },
-        );
-        if (chat && text) {
-          const history = state.messages.get(chat.chatId) || [];
-          state.messages.set(chat.chatId, [
-            ...history,
-            {
-              id: uid('message'),
-              body: withFooter(text, footer()),
-              fromMe: true,
-              timestamp: nowSeconds(),
-              type: 'chat',
-            },
-          ]);
-          touchChat(chat, text);
+      const text = renderOrderConfirmedMessage(
+        state.settings.orderConfirmedMessage,
+        order.orderValueCents,
+        order.deliveryFeeCents,
+        { deliveryFeeWaived: order.deliveryFeeWaived },
+      );
+      let noticeSent = true;
+      if (order.origin === 'simulation') {
+        if (notify) {
+          if (text && state.simulation.state !== 'AI') {
+            appendSimulation(
+              withFooter(text, footer()),
+              false,
+              'order-confirmed',
+              'Pedido de simulação revisado',
+            );
+          } else noticeSent = false;
+        }
+        if (state.simulation.state === 'WAITING_HUMAN') state.simulation.state = 'AI';
+      } else {
+        if (notify) {
+          const chat = chatById(order.chatId);
+          if (chat && text) {
+            const history = state.messages.get(chat.chatId) || [];
+            state.messages.set(chat.chatId, [
+              ...history,
+              {
+                id: uid('message'),
+                body: withFooter(text, footer()),
+                fromMe: true,
+                timestamp: nowSeconds(),
+                type: 'chat',
+              },
+            ]);
+            touchChat(chat, text);
+          }
+        }
+        const orderChat = chatById(order.chatId);
+        if (orderChat?.conversation.state === 'WAITING_HUMAN') {
+          orderChat.conversation.state = 'AI';
+          delete orderChat.conversation.handoffReason;
         }
       }
-      const orderChat = chatById(order.chatId);
-      if (orderChat?.conversation.state === 'WAITING_HUMAN') {
-        orderChat.conversation.state = 'AI';
-        delete orderChat.conversation.handoffReason;
-      }
-      return { order, noticeSent: true };
+      return { order, noticeSent };
     },
   },
   {
@@ -1083,14 +1098,25 @@ const routes: Route[] = [
       order.cancelReason = String(body.reason || '').trim();
       const notify = body.notify !== false;
       let noticeSent = true;
-      if (notify) {
-        if (order.origin === 'simulation') noticeSent = false;
-        else {
+      const text = renderOrderCanceledMessage(
+        state.settings.orderCanceledMessage,
+        order.cancelReason || '',
+      );
+      if (order.origin === 'simulation') {
+        if (notify) {
+          if (text && state.simulation.state !== 'AI') {
+            appendSimulation(
+              withFooter(text, footer()),
+              false,
+              'order-canceled',
+              'Pedido de simulação revisado',
+            );
+          } else noticeSent = false;
+        }
+        if (state.simulation.state === 'WAITING_HUMAN') state.simulation.state = 'AI';
+      } else {
+        if (notify) {
           const chat = chatById(order.chatId);
-          const text = renderOrderCanceledMessage(
-            state.settings.orderCanceledMessage,
-            order.cancelReason || '',
-          );
           if (!chat || !text) noticeSent = false;
           else {
             const history = state.messages.get(chat.chatId) || [];
@@ -1107,11 +1133,11 @@ const routes: Route[] = [
             touchChat(chat, text);
           }
         }
-      }
-      const orderChat = chatById(order.chatId);
-      if (orderChat?.conversation.state === 'WAITING_HUMAN') {
-        orderChat.conversation.state = 'AI';
-        delete orderChat.conversation.handoffReason;
+        const orderChat = chatById(order.chatId);
+        if (orderChat?.conversation.state === 'WAITING_HUMAN') {
+          orderChat.conversation.state = 'AI';
+          delete orderChat.conversation.handoffReason;
+        }
       }
       return { order, noticeSent };
     },

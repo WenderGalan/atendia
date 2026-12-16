@@ -330,6 +330,8 @@ export function useAppController() {
 
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let simulationTimer: ReturnType<typeof setTimeout> | undefined;
+
   let chatsRequest = 0,
     messagesRequest = 0,
     topicsRequest = 0;
@@ -679,6 +681,18 @@ export function useAppController() {
     if (selected.value?.simulation && !settings.value?.simulationEnabled) selected.value = null;
   }
 
+  async function refreshSimulation() {
+    if (!settings.value?.simulationEnabled) return;
+    await loadSimulation();
+    if (!selected.value?.simulation || !simulation.value) return;
+    selected.value = {
+      ...selected.value,
+      conversation: { ...selected.value.conversation, state: simulation.value.state },
+    };
+    messages.value = simulation.value.items;
+    msgCursor.value = null;
+  }
+
   function rateLimitMessage(response: Response) {
     const retryAfter = Number(
       response.headers.get('retry-after') || response.headers.get('x-ratelimit-reset') || 0,
@@ -1017,7 +1031,10 @@ export function useAppController() {
     if (updateUrl && window.location.hash !== `#${value}`)
       window.history.pushState(null, '', `#${value}`);
     menuOpen.value = false;
-    if (value === 'inbox') handoffCount.value = 0;
+    if (value === 'inbox') {
+      handoffCount.value = 0;
+      if (settings.value?.simulationEnabled) void refreshSimulation().catch(() => {});
+    }
     if (value === 'settings') refreshWhatsappStatus().catch(() => {});
     if (value === 'knowledge') {
       loadCategories().catch((e) => (error.value = e.message));
@@ -1372,13 +1389,20 @@ export function useAppController() {
         body: JSON.stringify(input),
       });
       orderNoticeDefault.value = input.notify;
+      const isSimulation = order.origin === 'simulation';
       showToast(
         result.noticeSent === false ? 'warning' : 'success',
         result.noticeSent === false
-          ? 'Pedido confirmado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
+          ? isSimulation
+            ? 'Pedido confirmado, mas o aviso não foi exibido na simulação.'
+            : 'Pedido confirmado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
           : input.notify
-            ? 'Pedido confirmado e cliente avisado.'
-            : 'Pedido confirmado sem avisar o cliente.',
+            ? isSimulation
+              ? 'Pedido confirmado e aviso exibido na simulação.'
+              : 'Pedido confirmado e cliente avisado.'
+            : isSimulation
+              ? 'Pedido confirmado sem aviso na simulação.'
+              : 'Pedido confirmado sem avisar o cliente.',
       );
       await loadOrders();
       await loadChats();
@@ -1400,13 +1424,20 @@ export function useAppController() {
         body: JSON.stringify(input),
       });
       orderNoticeDefault.value = input.notify;
+      const isSimulation = order.origin === 'simulation';
       showToast(
         result.noticeSent === false ? 'warning' : 'success',
         result.noticeSent === false
-          ? 'Pedido cancelado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
+          ? isSimulation
+            ? 'Pedido cancelado, mas o aviso não foi exibido na simulação.'
+            : 'Pedido cancelado, mas o aviso ao cliente não foi confirmado pelo WhatsApp.'
           : input.notify
-            ? 'Pedido cancelado e cliente avisado.'
-            : 'Pedido cancelado sem avisar o cliente.',
+            ? isSimulation
+              ? 'Pedido cancelado e aviso exibido na simulação.'
+              : 'Pedido cancelado e cliente avisado.'
+            : isSimulation
+              ? 'Pedido cancelado sem aviso na simulação.'
+              : 'Pedido cancelado sem avisar o cliente.',
       );
       await loadOrders();
       await loadChats();
@@ -2930,6 +2961,13 @@ export function useAppController() {
         scheduleHomeRefresh();
         return;
       }
+      if (msg.event === 'simulation.updated') {
+        clearTimeout(simulationTimer);
+        simulationTimer = setTimeout(() => {
+          refreshSimulation().catch(() => {});
+        }, 350);
+        return;
+      }
       if (
         ['conversation.updated', 'conversation.new-message', 'handoff.requested'].includes(
           msg.event,
@@ -3030,6 +3068,7 @@ export function useAppController() {
     clearTimeout(searchTimer);
     clearTimeout(knowledgeTimer);
     clearTimeout(refreshTimer);
+    clearTimeout(simulationTimer);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('popstate', onPageHistory);

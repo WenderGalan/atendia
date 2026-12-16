@@ -108,6 +108,7 @@ A conclusão e a falha da análise avisam a equipe na central e no push; os dois
 - Mensagens de registro, confirmação e cancelamento são configuráveis. No cancelamento, o atendente pode escolher um motivo rápido ou digitar outro, incluído na mensagem com `{{motivo}}`.
 - Na confirmação, a isenção da entrega zera a cobrança do frete no total; a variável `{{entrega}}` passa a exibir “gratuito” no lugar do valor.
 - Confirmar ou cancelar devolve a conversa para a IA. Pedidos confirmados podem ser finalizados; confirmados, finalizados ou cancelados podem ser excluídos, mas os que aguardam revisão não.
+- Na conversa de simulação, confirmar ou cancelar o pedido de teste exibe no chat o aviso configurado que o cliente receberia, sem enviar nada ao WhatsApp; a simulação também volta para a IA quando estava aguardando atendente.
 - As notificações usam o nome do contato quando o WhatsApp o informa; sem nome, mostram o número.
 
 ## Entregas em detalhe

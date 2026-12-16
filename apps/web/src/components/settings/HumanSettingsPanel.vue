@@ -15,7 +15,7 @@ const {
   <div v-if="settings" class="panel settings-card settings-human">
     <h2 class="font-extrabold text-lg flex gap-2 items-center">
       <Hand :size="20" />
-      Atendimento humano
+      Humano
     </h2>
     <div class="grid sm:grid-cols-2 gap-3">
       <div>

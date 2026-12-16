@@ -51,6 +51,31 @@ const {
   avatarTone,
   markPictureFailed,
 } = useAppContext();
+
+function simulationActionLabel(action?: string) {
+  switch (action) {
+    case 'customer':
+      return 'Cliente';
+    case 'handoff':
+      return 'Encaminhamento';
+    case 'clarify':
+      return 'Esclarecimento';
+    case 'attendant':
+      return 'Atendente';
+    case 'assume':
+      return 'Atendimento assumido';
+    case 'close':
+      return 'Atendimento encerrado';
+    case 'order':
+      return 'Pedido';
+    case 'order-confirmed':
+      return 'Pedido confirmado';
+    case 'order-canceled':
+      return 'Pedido cancelado';
+    default:
+      return 'IA';
+  }
+}
 </script>
 
 <template>
@@ -176,21 +201,7 @@ const {
                 {{ resolvingMessageId === m.id ? 'Lendo mídia…' : 'Criar tópico' }}
               </button>
               <span v-if="selected.simulation && m.action" class="text-[10px] text-slate-400">
-                {{
-                  m.action === 'customer'
-                    ? 'Cliente'
-                    : m.action === 'handoff'
-                      ? 'Encaminhamento'
-                      : m.action === 'clarify'
-                        ? 'Esclarecimento'
-                        : m.action === 'attendant'
-                          ? 'Atendente'
-                          : m.action === 'assume'
-                            ? 'Atendimento assumido'
-                            : m.action === 'close'
-                              ? 'Atendimento encerrado'
-                              : 'IA'
-                }}
+                {{ simulationActionLabel(m.action) }}
               </span>
               <span class="text-[10px] text-slate-400">{{ stamp(m.timestamp) }}</span>
             </div>

@@ -164,7 +164,7 @@ Este documento descreve cada coleção (tabela) do MongoDB usada pelo AtendIA: p
 **Campos principais:**
 
 - `userId`: dono da simulação, único.
-- `messages`: mensagens fictícias com `id`, `body`, `fromMe`, `timestamp`, `action`, `reason` e `imageDescription`.
+- `messages`: mensagens fictícias com `id`, `body`, `fromMe`, `timestamp`, `action`, `reason` e `imageDescription`; inclui os avisos de confirmação e cancelamento dos pedidos de teste, que não são enviados ao WhatsApp.
 - `clarificationCount`: contador de esclarecimentos do ciclo simulado.
 - `state`: estado do atendimento simulado.
 - `orderDraft`: rascunho de pedido criado durante a simulação.

@@ -36,13 +36,13 @@ export const settingsSections = [
   },
   {
     id: 'ai',
-    label: 'Inteligência artificial',
+    label: 'IA',
     description: 'Modelo, histórico e temperatura',
     icon: Sparkles,
   },
   {
     id: 'human',
-    label: 'Atendimento humano',
+    label: 'Humano',
     description: 'Horários e transição de atendimento',
     icon: Hand,
   },

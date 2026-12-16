@@ -29,8 +29,8 @@ const orderNumber = computed(() =>
 const orderValue = ref((props.order.orderValueCents || 0) / 100);
 const paymentConfirmed = ref(!!props.order.paymentConfirmedAt);
 const waiveDeliveryFee = ref(!!props.order.deliveryFeeWaived);
-const notify = ref(!simulation.value && !!message.value && orderNoticeDefault.value);
-const canNotify = computed(() => !simulation.value && !!message.value);
+const notify = ref(!!message.value && orderNoticeDefault.value);
+const canNotify = computed(() => !!message.value);
 const deliveryFee = computed(() =>
   props.order.fulfillment === 'DELIVERY'
     ? props.order.deliveryFeeCents || props.order.quote?.feeCents || 0
@@ -164,31 +164,48 @@ function close() {
         </p>
 
         <p v-if="simulation" class="help-text mt-4">
-          Pedido de teste da simulação: nenhuma mensagem será enviada ao WhatsApp.
+          Pedido de teste da simulação: o aviso escolhido aparece somente na conversa de simulação e
+          nunca é enviado ao WhatsApp.
         </p>
-        <template v-else>
-          <label v-if="canNotify" class="notice-toggle">
-            <input
-              type="checkbox"
-              role="switch"
-              :aria-checked="notify"
-              v-model="notify"
-              :disabled="loading"
-            />
-            <span>
-              <b>Avisar o cliente pelo WhatsApp</b>
-              <small v-if="notify">O cliente recebe a mensagem de confirmação configurada.</small>
-              <small v-else>O cliente não será avisado.</small>
-            </span>
-          </label>
-          <div v-if="notify && message" class="conversation-state-preview notice-preview">
-            <span>Mensagem que será enviada</span>
-            <p>{{ previewMessage }}</p>
-          </div>
-          <p v-else-if="!canNotify" class="help-text">
-            Nenhuma mensagem de confirmação configurada. O cliente não será avisado.
-          </p>
-        </template>
+        <label v-if="canNotify" class="notice-toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            :aria-checked="notify"
+            v-model="notify"
+            :disabled="loading"
+          />
+          <span>
+            <b>{{ simulation ? 'Avisar o cliente' : 'Avisar o cliente pelo WhatsApp' }}</b>
+            <small v-if="notify">
+              {{
+                simulation
+                  ? 'O aviso configurado será exibido na simulação.'
+                  : 'O cliente recebe a mensagem de confirmação configurada.'
+              }}
+            </small>
+            <small v-else>
+              {{
+                simulation
+                  ? 'Nenhum aviso será exibido na simulação.'
+                  : 'O cliente não será avisado.'
+              }}
+            </small>
+          </span>
+        </label>
+        <div v-if="notify && message" class="conversation-state-preview notice-preview">
+          <span>
+            {{ simulation ? 'Mensagem que aparecerá na simulação' : 'Mensagem que será enviada' }}
+          </span>
+          <p>{{ previewMessage }}</p>
+        </div>
+        <p v-else-if="!canNotify" class="help-text">
+          {{
+            simulation
+              ? 'Nenhuma mensagem de confirmação configurada. O aviso não será exibido na simulação.'
+              : 'Nenhuma mensagem de confirmação configurada. O cliente não será avisado.'
+          }}
+        </p>
 
         <div class="conversation-state-actions">
           <button class="btn btn-light" type="button" :disabled="loading" @click="close">

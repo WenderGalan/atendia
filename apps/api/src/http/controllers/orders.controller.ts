@@ -14,6 +14,7 @@ import {
   orderUpdateSchema,
 } from '../../services/orders.js';
 import { withAutomaticFooter } from '../../utils/automaticFooter.js';
+import { finishSimulationOrderReview } from '../../services/simulationChat.js';
 import { id, params } from '../context.js';
 
 export async function listOrders(req: FastifyRequest) {
@@ -140,35 +141,52 @@ export async function confirmOrder(req: FastifyRequest, reply: FastifyReply) {
   }
   const conversation = await Conversation.findOne({ userId: id(req), chatId: order.chatId });
   let noticeSent = true;
-  if (notify) {
-    if (order.origin === 'simulation') noticeSent = false;
-    else {
+  if (order.origin === 'simulation') {
+    let body = '';
+    if (notify) {
       const settings = await userSettings(id(req));
-      if (!settings.orderConfirmedMessage?.trim() || !conversation || conversation.state === 'AI')
-        noticeSent = false;
-      else
-        try {
-          await send(
-            id(req),
-            order.chatId,
-            withAutomaticFooter(
-              buildOrderConfirmedMessage(
-                settings.orderConfirmedMessage,
-                order.orderValueCents || 0,
-                order.deliveryFeeCents || 0,
-                { deliveryFeeWaived: order.deliveryFeeWaived },
-              ),
-              settings.automaticReplyFooter,
-            ),
-          );
-        } catch (error) {
-          req.log.warn(
-            { err: error, orderId: String(order._id) },
-            'Order confirmation notice could not be sent',
-          );
-          noticeSent = false;
-        }
+      if (settings.orderConfirmedMessage?.trim())
+        body = withAutomaticFooter(
+          buildOrderConfirmedMessage(
+            settings.orderConfirmedMessage,
+            order.orderValueCents || 0,
+            order.deliveryFeeCents || 0,
+            { deliveryFeeWaived: order.deliveryFeeWaived },
+          ),
+          settings.automaticReplyFooter,
+        );
     }
+    const sent = await finishSimulationOrderReview(
+      id(req),
+      notify && body ? { body, action: 'order-confirmed' } : null,
+    );
+    if (notify) noticeSent = sent;
+  } else if (notify) {
+    const settings = await userSettings(id(req));
+    if (!settings.orderConfirmedMessage?.trim() || !conversation || conversation.state === 'AI')
+      noticeSent = false;
+    else
+      try {
+        await send(
+          id(req),
+          order.chatId,
+          withAutomaticFooter(
+            buildOrderConfirmedMessage(
+              settings.orderConfirmedMessage,
+              order.orderValueCents || 0,
+              order.deliveryFeeCents || 0,
+              { deliveryFeeWaived: order.deliveryFeeWaived },
+            ),
+            settings.automaticReplyFooter,
+          ),
+        );
+      } catch (error) {
+        req.log.warn(
+          { err: error, orderId: String(order._id) },
+          'Order confirmation notice could not be sent',
+        );
+        noticeSent = false;
+      }
   }
   if (conversation?.state === 'WAITING_HUMAN') {
     const resumed = await Conversation.findOneAndUpdate(
@@ -245,27 +263,36 @@ export async function cancelOrder(req: FastifyRequest, reply: FastifyReply) {
   }
   const conversation = await Conversation.findOne({ userId: id(req), chatId: order.chatId });
   let noticeSent = true;
-  if (notify) {
-    if (order.origin === 'simulation') noticeSent = false;
-    else {
+  if (order.origin === 'simulation') {
+    let body = '';
+    if (notify) {
       const settings = await userSettings(id(req));
       const message = buildOrderCanceledMessage(settings.orderCanceledMessage, reason);
-      if (!message || !conversation || conversation.state === 'AI') noticeSent = false;
-      else
-        try {
-          await send(
-            id(req),
-            order.chatId,
-            withAutomaticFooter(message, settings.automaticReplyFooter),
-          );
-        } catch (error) {
-          req.log.warn(
-            { err: error, orderId: String(order._id) },
-            'Order cancellation notice could not be sent',
-          );
-          noticeSent = false;
-        }
+      if (message) body = withAutomaticFooter(message, settings.automaticReplyFooter);
     }
+    const sent = await finishSimulationOrderReview(
+      id(req),
+      notify && body ? { body, action: 'order-canceled' } : null,
+    );
+    if (notify) noticeSent = sent;
+  } else if (notify) {
+    const settings = await userSettings(id(req));
+    const message = buildOrderCanceledMessage(settings.orderCanceledMessage, reason);
+    if (!message || !conversation || conversation.state === 'AI') noticeSent = false;
+    else
+      try {
+        await send(
+          id(req),
+          order.chatId,
+          withAutomaticFooter(message, settings.automaticReplyFooter),
+        );
+      } catch (error) {
+        req.log.warn(
+          { err: error, orderId: String(order._id) },
+          'Order cancellation notice could not be sent',
+        );
+        noticeSent = false;
+      }
   }
   if (conversation?.state === 'WAITING_HUMAN') {
     const resumed = await Conversation.findOneAndUpdate(

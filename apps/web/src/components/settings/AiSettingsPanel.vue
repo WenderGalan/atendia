@@ -16,7 +16,7 @@ const {
   <div v-if="settings" class="panel settings-card settings-ai">
     <h2 class="font-extrabold text-lg flex gap-2 items-center">
       <Sparkles :size="20" />
-      Inteligência artificial
+      IA
     </h2>
     <div class="server-config" :class="settings.aiConfigured ? 'ready' : 'missing'">
       <div class="server-config-copy">

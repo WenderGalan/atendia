@@ -168,7 +168,7 @@ Normalização de `fulfillment`: se só entrega está habilitada, `UNKNOWN` vira
 
 ### 6.4 `Simulation.orderDraft`
 
-Mesmo subdocumento, para testar a coleta na simulação. Ao concluir, a simulação cria uma `Order` de teste com `origin: 'simulation'` e uma notificação claramente marcada como "Simulação", mas **não envia mensagens ao WhatsApp**. Limpar a simulação apaga esses pedidos e notificações de teste.
+Mesmo subdocumento, para testar a coleta na simulação. Ao concluir, a simulação cria uma `Order` de teste com `origin: 'simulation'` e uma notificação claramente marcada como "Simulação", mas **não envia mensagens ao WhatsApp**. A confirmação ou o cancelamento do pedido de teste exibe no chat da simulação o aviso configurado para o cliente, sem envio real, e devolve a simulação para a IA quando ela estava aguardando atendente. Limpar a simulação apaga esses pedidos e notificações de teste.
 
 ---
 
@@ -303,7 +303,7 @@ O `Conversation.contactName` é atualizado a partir do nome do remetente no payl
 
 ### 8.5 Simulação — [simulation.ts](../apps/api/src/services/simulation.ts)
 
-`decide` recebe o contexto e o `orderDraft` da simulação; ao completar e confirmar, cria uma `Order` de teste com `origin: 'simulation'`, gera notificação e push com o prefixo "Simulação", define `state='WAITING_HUMAN'`, limpa o rascunho e acrescenta a mensagem final com `action:'order'`. O pedido de teste aparece em Pedidos com o selo **Teste** e pode ser editado, confirmado ou cancelado; a confirmação não envia WhatsApp. Ao limpar a simulação, o pedido e a notificação de teste são removidos.
+`decide` recebe o contexto e o `orderDraft` da simulação; ao completar e confirmar, cria uma `Order` de teste com `origin: 'simulation'`, gera notificação e push com o prefixo "Simulação", define `state='WAITING_HUMAN'`, limpa o rascunho e acrescenta a mensagem final com `action:'order'`. O pedido de teste aparece em Pedidos com o selo **Teste** e pode ser editado, confirmado ou cancelado; a confirmação e o cancelamento não enviam WhatsApp, mas exibem no chat da simulação o aviso configurado para o cliente. Ao limpar a simulação, o pedido e a notificação de teste são removidos.
 
 ### 8.6 CLI e dados
 
@@ -321,7 +321,7 @@ Adicionar `Order.deleteMany(filter)` ao `user:delete` ([cli.ts](../apps/api/src/
 - `apps/web/src/components/orders/OrderCard.vue` (reescrito): layout em linhas (cabeçalho, fatos, detalhes e rodapé), sem coluna fixa que fica vazia no desktop. Número e ID copiáveis, endereço/telefone copiáveis, detalhes recolhíveis no mobile e no desktop, blocos de cotação e entrega com progresso/entregador e CTA principal conforme o próximo passo + menu “Mais ações” para o restante.
 - `apps/web/src/components/orders/OrderConfirmDialog.vue`: prévia de `orderConfirmedMessage`, CTA único “Confirmar pedido” e toggle “Avisar o cliente pelo WhatsApp” (ligado por padrão, lembrado na sessão); sem os três botões antigos.
 - `apps/web/src/components/orders/OrderCancelDialog.vue`: motivo, CTA único “Cancelar pedido” e o mesmo toggle de aviso, com prévia condicional.
-- `apps/web/src/pages/DeliveriesPage.vue` e `components/delivery/DeliveryCard.vue`: lista unificada mobile-first com chips de status, busca, cópia de número/ID/endereço, progresso da entrega, entregador e menu de ações; “Ver pedido” leva à fila de Pedidos filtrada.- `apps/web/src/components/orders/OrderCancelDialog.vue` (novo): campo de motivo com opções rápidas (sem estoque, fora da área, cliente desistiu, endereço incorreto, pagamento não confirmado), prévia de `orderCanceledMessage` com `{{motivo}}` (sem motivo, a linha desaparece) e ações compactas "Sem avisar" / "Avisar e cancelar"; pedidos de simulação só podem ser cancelados sem envio.
+- `apps/web/src/pages/DeliveriesPage.vue` e `components/delivery/DeliveryCard.vue`: lista unificada mobile-first com chips de status, busca, cópia de número/ID/endereço, progresso da entrega, entregador e menu de ações; “Ver pedido” leva à fila de Pedidos filtrada.- `apps/web/src/components/orders/OrderCancelDialog.vue` (novo): campo de motivo com opções rápidas (sem estoque, fora da área, cliente desistiu, endereço incorreto, pagamento não confirmado), prévia de `orderCanceledMessage` com `{{motivo}}` (sem motivo, a linha desaparece) e ações compactas "Sem avisar" / "Avisar e cancelar"; em pedidos de simulação o aviso aparece só no chat da simulação, sem envio ao WhatsApp.
 - `apps/web/src/components/orders/OrderEditDialog.vue`: formulário de itens (linhas com adicionar/remover), modalidade, endereço, horário e observações; validação local + servidor; salvar com spinner e toast.
 
 ### 9.2 Controlador — [useAppController.ts](../apps/web/src/composables/useAppController.ts)
